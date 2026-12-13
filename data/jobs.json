@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "last_synced_at": null,
+  "sync_stats": {
+    "last_run_new_jobs": 0,
+    "last_run_skipped_duplicates": 0,
+    "last_run_filtered_out": 0
+  },
+  "jobs_by_date": {}
+}

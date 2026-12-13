@@ -1,0 +1,666 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>JobPulse — Multi-Profile Automated Job Search Aggregator</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            brand: {
+              50: '#eef2ff',
+              100: '#e0e7ff',
+              200: '#c7d2fe',
+              500: '#6366f1',
+              600: '#4f46e5',
+              700: '#4338ca',
+              900: '#312e81',
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <!-- Client-side PDF & DOCX parsing -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" defer></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.8.0/mammoth.browser.min.js" defer></script>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+    .drop-zone-active {
+      border-color: #4f46e5 !important;
+      background-color: #eef2ff !important;
+    }
+    .scrollbar-thin::-webkit-scrollbar {
+      height: 6px;
+      width: 6px;
+    }
+    .scrollbar-thin::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+    @keyframes slideInUp {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .toast-enter {
+      animation: slideInUp 0.2s ease-out forwards;
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 min-h-screen flex flex-col">
+
+  <!-- Top Sticky Header -->
+  <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200 shadow-xs">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
+      <!-- Brand -->
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-9 h-9 rounded-xl bg-brand-600 text-white flex items-center justify-center shadow-sm shrink-0">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M21 13.255A23.931 23.931 0 0112 15c-3.183 0-6.22-.62-9-1.745M16 6V4a2 2 0 00-2-2h-4a2 2 0 00-2 2v2m4 6h.01M5 20h14a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
+          </svg>
+        </div>
+        <div class="min-w-0">
+          <h1 class="text-lg font-bold tracking-tight text-slate-900 leading-tight truncate">JobPulse</h1>
+          <p id="header-sync-subtitle" class="text-xs text-slate-500 truncate">GitHub-Backed Job Aggregator</p>
+        </div>
+      </div>
+
+      <!-- Right Actions -->
+      <div class="flex items-center gap-2 sm:gap-3 shrink-0">
+        <!-- Connection Status Badge -->
+        <button
+          id="btn-connection-status"
+          type="button"
+          class="hidden md:inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 transition"
+          title="Configure GitHub & Gemini API Settings"
+        >
+          <span id="connection-dot" class="w-2 h-2 rounded-full bg-amber-400"></span>
+          <span id="connection-label">Not Connected</span>
+        </button>
+
+        <!-- Reload JSON Button -->
+        <button
+          id="btn-reload-data"
+          type="button"
+          class="inline-flex items-center justify-center p-2 rounded-lg border border-slate-200 text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition"
+          title="Reload latest data from GitHub"
+          aria-label="Reload latest data from GitHub"
+        >
+          <svg id="reload-icon" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+          </svg>
+        </button>
+
+        <!-- Prominent Sync Now Button -->
+        <button
+          id="btn-sync-now"
+          type="button"
+          class="inline-flex items-center gap-2 px-3.5 sm:px-4 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 active:bg-brand-900 text-white text-sm font-semibold shadow-sm transition disabled:opacity-60 disabled:cursor-not-allowed"
+        >
+          <svg id="sync-now-icon" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
+          </svg>
+          <span id="sync-now-label">Sync Now</span>
+        </button>
+
+        <!-- Settings Button -->
+        <button
+          id="btn-open-settings"
+          type="button"
+          class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-sm font-medium transition"
+        >
+          <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+          </svg>
+          <span class="hidden sm:inline">Settings</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Live GitHub Actions Sync Progress Banner -->
+  <div id="sync-progress-banner" class="hidden bg-brand-900 text-white border-b border-brand-700">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3 min-w-0">
+        <span id="sync-spinner" class="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin shrink-0"></span>
+        <div class="min-w-0">
+          <p id="sync-progress-title" class="text-sm font-semibold truncate">Triggering GitHub Actions scraper…</p>
+          <p id="sync-progress-detail" class="text-xs text-brand-200 truncate">Waiting for workflow run status…</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-3 shrink-0">
+        <a
+          id="sync-run-link"
+          href="#"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="hidden text-xs font-medium underline text-brand-100 hover:text-white"
+        >View GitHub Logs ↗</a>
+        <button
+          id="btn-dismiss-sync-banner"
+          type="button"
+          class="text-xs px-2.5 py-1 rounded bg-white/10 hover:bg-white/20 text-white transition"
+        >Hide</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main Content -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+    <!-- Profile Tabs Bar -->
+    <section aria-label="Candidate Profiles" class="flex flex-wrap items-center justify-between gap-3">
+      <div id="profile-tabs-container" class="flex items-center gap-2 overflow-x-auto scrollbar-thin pb-1 flex-1 min-w-0">
+        <!-- Rendered dynamically -->
+      </div>
+      <button
+        id="btn-open-create-profile"
+        type="button"
+        class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-sm font-medium shadow-xs transition shrink-0"
+      >
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
+        </svg>
+        <span>Drop Resume / New Profile</span>
+      </button>
+    </section>
+
+    <!-- Onboarding Empty State (shown when no profiles exist yet) -->
+    <section id="empty-onboarding-section" class="hidden bg-white rounded-2xl border border-slate-200 shadow-xs p-6 sm:p-10 text-center space-y-6">
+      <div class="max-w-xl mx-auto space-y-2">
+        <div class="w-12 h-12 rounded-2xl bg-brand-50 text-brand-600 mx-auto flex items-center justify-center">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+          </svg>
+        </div>
+        <h2 class="text-xl font-bold text-slate-900">Start Your Automated Multi-Profile Job Search</h2>
+        <p class="text-sm text-slate-600">
+          Zero-cost, 100% GitHub-persisted job aggregation. Connect your repository, drop a resume (PDF or DOCX), customize locations &amp; experience levels, and let GitHub Actions fetch fresh jobs every day.
+        </p>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4 text-left max-w-4xl mx-auto">
+        <div class="p-4 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1">
+          <span class="text-xs font-bold uppercase tracking-wider text-brand-600">Step 1</span>
+          <h3 class="text-sm font-semibold text-slate-900">Connect GitHub &amp; Gemini</h3>
+          <p class="text-xs text-slate-600">Add your Repo, Fine-Grained PAT (Contents + Actions R/W), and free Gemini API key in Settings.</p>
+          <button type="button" data-action="open-settings" class="mt-2 inline-flex text-xs font-semibold text-brand-600 hover:text-brand-700">Open Settings →</button>
+        </div>
+        <div class="p-4 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1">
+          <span class="text-xs font-bold uppercase tracking-wider text-brand-600">Step 2</span>
+          <h3 class="text-sm font-semibold text-slate-900">Drop Resume to Create Profile</h3>
+          <p class="text-xs text-slate-600">Upload a .pdf or .docx resume. Gemini 2.5 Flash extracts roles, keywords, seniority &amp; LinkedIn dorks.</p>
+          <button type="button" data-action="open-create-profile" class="mt-2 inline-flex text-xs font-semibold text-brand-600 hover:text-brand-700">Create First Profile →</button>
+        </div>
+        <div class="p-4 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1">
+          <span class="text-xs font-bold uppercase tracking-wider text-brand-600">Step 3</span>
+          <h3 class="text-sm font-semibold text-slate-900">Click Sync Now &amp; Train</h3>
+          <p class="text-xs text-slate-600">Trigger an instant scrape and click 👍 Relevant / 👎 Not Relevant so future daily runs learn your taste.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Per-Profile Customizer Panel (Visible when a single profile tab is active) -->
+    <section id="profile-customizer-section" class="hidden bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+      <!-- Panel Header -->
+      <div class="px-5 py-4 bg-slate-50/80 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-3 min-w-0">
+          <button
+            id="btn-toggle-customizer"
+            type="button"
+            class="inline-flex items-center gap-2 text-left group"
+            aria-expanded="true"
+          >
+            <svg id="customizer-chevron" class="w-4 h-4 text-slate-500 transition-transform" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
+            </svg>
+            <div>
+              <div class="flex items-center gap-2 flex-wrap">
+                <h2 id="customizer-profile-title" class="text-base font-bold text-slate-900">Profile Criteria</h2>
+                <span id="customizer-resume-badge" class="hidden text-xs px-2 py-0.5 rounded-full bg-slate-200/80 text-slate-700 font-medium"></span>
+                <span id="customizer-unsaved-badge" class="hidden text-xs px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-semibold">Unsaved changes</span>
+              </div>
+              <p id="customizer-profile-summary" class="text-xs text-slate-500 mt-0.5 line-clamp-1"></p>
+            </div>
+          </button>
+        </div>
+
+        <div class="flex items-center gap-2 flex-wrap">
+          <button
+            id="btn-reupload-resume"
+            type="button"
+            class="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 transition"
+          >Re-parse Resume</button>
+          <button
+            id="btn-delete-profile"
+            type="button"
+            class="px-3 py-1.5 rounded-lg border border-rose-200 bg-white hover:bg-rose-50 text-xs font-medium text-rose-600 transition"
+          >Delete Profile</button>
+          <button
+            id="btn-save-profile-criteria"
+            type="button"
+            class="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold shadow-xs transition disabled:opacity-60"
+          >
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+            </svg>
+            <span>Save Profile Criteria</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Editable Controls Body -->
+      <div id="customizer-body" class="p-5 space-y-5">
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+
+          <!-- Target Locations -->
+          <div class="space-y-2">
+            <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600">Target Locations</label>
+            <div id="editor-locations-chips" class="flex flex-wrap gap-1.5 min-h-[34px]"></div>
+            <div class="flex gap-2">
+              <input
+                id="input-add-location"
+                type="text"
+                placeholder="Add city, country, or Remote (press Enter)"
+                class="flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 outline-none"
+              />
+              <button type="button" data-add-chip="locations" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition">Add</button>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5 pt-0.5">
+              <span class="text-[11px] text-slate-400">Quick add:</span>
+              <button type="button" data-quick-loc="Abu Dhabi" class="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 hover:bg-brand-50 hover:text-brand-700 text-slate-600 transition">+ Abu Dhabi</button>
+              <button type="button" data-quick-loc="Dubai" class="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 hover:bg-brand-50 hover:text-brand-700 text-slate-600 transition">+ Dubai</button>
+              <button type="button" data-quick-loc="UAE" class="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 hover:bg-brand-50 hover:text-brand-700 text-slate-600 transition">+ UAE</button>
+              <button type="button" data-quick-loc="Remote" class="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 hover:bg-brand-50 hover:text-brand-700 text-slate-600 transition">+ Remote</button>
+              <button type="button" data-quick-loc="Worldwide" class="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 hover:bg-brand-50 hover:text-brand-700 text-slate-600 transition">+ Worldwide</button>
+              <button type="button" data-quick-loc="Europe" class="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 hover:bg-brand-50 hover:text-brand-700 text-slate-600 transition">+ Europe</button>
+              <button type="button" data-quick-loc="London" class="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 hover:bg-brand-50 hover:text-brand-700 text-slate-600 transition">+ London</button>
+            </div>
+          </div>
+
+          <!-- Experience Levels -->
+          <div class="space-y-2">
+            <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600">Experience Levels</label>
+            <div id="editor-experience-levels" class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <!-- Rendered dynamically -->
+            </div>
+            <p class="text-[11px] text-slate-400">Jobs with titles matching unselected seniority levels are automatically excluded on sync.</p>
+          </div>
+
+          <!-- Target Roles -->
+          <div class="space-y-2">
+            <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600">Target Roles</label>
+            <div id="editor-roles-chips" class="flex flex-wrap gap-1.5 min-h-[34px]"></div>
+            <div class="flex gap-2">
+              <input
+                id="input-add-role"
+                type="text"
+                placeholder="e.g., Senior Product Manager (press Enter)"
+                class="flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 outline-none"
+              />
+              <button type="button" data-add-chip="target_roles" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition">Add</button>
+            </div>
+          </div>
+
+          <!-- Core Keywords -->
+          <div class="space-y-2">
+            <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600">Core Keywords &amp; Skills</label>
+            <div id="editor-keywords-chips" class="flex flex-wrap gap-1.5 min-h-[34px]"></div>
+            <div class="flex gap-2">
+              <input
+                id="input-add-keyword"
+                type="text"
+                placeholder="e.g., Python, B2B SaaS, SQL (press Enter)"
+                class="flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 outline-none"
+              />
+              <button type="button" data-add-chip="core_keywords" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition">Add</button>
+            </div>
+          </div>
+
+        </div>
+
+        <!-- LinkedIn Post Queries (Collapsible details) -->
+        <details class="rounded-xl border border-slate-200 bg-slate-50/50 p-3.5">
+          <summary class="text-xs font-semibold uppercase tracking-wider text-slate-600 cursor-pointer select-none flex items-center justify-between">
+            <span>LinkedIn Hiring Post Queries &amp; Adaptive Relevance Memory</span>
+            <span class="text-[11px] font-normal normal-case text-slate-400">Click to inspect / edit learned keywords</span>
+          </summary>
+          <div class="mt-4 space-y-4">
+            <!-- LinkedIn Post Queries -->
+            <div class="space-y-2">
+              <label class="block text-xs font-semibold text-slate-700">Custom LinkedIn Hiring Post Queries</label>
+              <div id="editor-linkedin-queries-chips" class="flex flex-wrap gap-1.5"></div>
+              <div class="flex gap-2">
+                <input
+                  id="input-add-li-query"
+                  type="text"
+                  placeholder='e.g., "hiring" "Product Manager" "Dubai"'
+                  class="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 outline-none"
+                />
+                <button type="button" data-add-chip="linkedin_post_queries" class="px-3 py-1.5 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-semibold transition">Add</button>
+              </div>
+            </div>
+
+            <!-- Learned Relevance Signals -->
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2 border-t border-slate-200/80">
+              <!-- Boosted Keywords -->
+              <div class="space-y-1.5">
+                <div class="text-xs font-semibold text-emerald-700 flex items-center gap-1">
+                  <span>👍 Boosted Keywords</span>
+                </div>
+                <div id="editor-boosted-chips" class="flex flex-wrap gap-1.5 min-h-[28px]"></div>
+                <p class="text-[11px] text-slate-400">Auto-learned when you click 👍 Relevant.</p>
+              </div>
+
+              <!-- Blocked / Negative Keywords -->
+              <div class="space-y-1.5">
+                <div class="text-xs font-semibold text-rose-700 flex items-center gap-1">
+                  <span>🚫 Blocked Negative Keywords</span>
+                </div>
+                <div id="editor-negative-chips" class="flex flex-wrap gap-1.5 min-h-[28px]"></div>
+                <div class="flex gap-1.5 pt-1">
+                  <input
+                    id="input-add-negative"
+                    type="text"
+                    placeholder="Block keyword or company…"
+                    class="flex-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs focus:border-rose-500 outline-none"
+                  />
+                  <button type="button" data-add-chip="negative_keywords" class="px-2.5 py-1 rounded-md bg-rose-100 hover:bg-rose-200 text-rose-700 text-xs font-semibold transition">Block</button>
+                </div>
+              </div>
+
+              <!-- Downweighted Terms -->
+              <div class="space-y-1.5">
+                <div class="text-xs font-semibold text-amber-700 flex items-center gap-1">
+                  <span>👎 Downweighted Terms</span>
+                </div>
+                <div id="editor-downweighted-chips" class="flex flex-wrap gap-1.5 min-h-[28px]"></div>
+                <p class="text-[11px] text-slate-400">Penalized in future runs; promoted to blocked when repeated.</p>
+              </div>
+            </div>
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <!-- Filter Bar & Metrics -->
+    <section aria-label="Job Filters" class="bg-white rounded-2xl border border-slate-200 shadow-xs p-4 space-y-3">
+      <!-- Stats Summary -->
+      <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+        <div class="flex flex-wrap items-center gap-3">
+          <span class="font-semibold text-slate-900" id="stat-showing">0 jobs shown</span>
+          <span class="text-slate-300">|</span>
+          <span>Unrated: <strong id="stat-unrated" class="text-slate-800">0</strong></span>
+          <span>👍 Relevant: <strong id="stat-relevant" class="text-emerald-700">0</strong></span>
+          <span>👎 Not Relevant: <strong id="stat-not-relevant" class="text-rose-600">0</strong></span>
+        </div>
+        <div class="flex items-center gap-3">
+          <label class="inline-flex items-center gap-1.5 cursor-pointer select-none text-xs font-medium text-slate-700">
+            <input id="toggle-hide-not-relevant" type="checkbox" class="rounded border-slate-300 text-brand-600 focus:ring-brand-500" />
+            <span>Hide Not Relevant</span>
+          </label>
+          <button id="btn-clear-filters" type="button" class="hidden text-xs font-semibold text-brand-600 hover:text-brand-700">Clear filters</button>
+        </div>
+      </div>
+
+      <!-- Filter Controls -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5">
+        <!-- Search -->
+        <div class="lg:col-span-2 relative">
+          <svg class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+          </svg>
+          <input
+            id="filter-search"
+            type="search"
+            placeholder="Search title, company, skill, snippet…"
+            class="w-full pl-9 pr-3 py-2 rounded-lg border border-slate-300 text-sm focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 outline-none"
+          />
+        </div>
+
+        <!-- Profile Filter -->
+        <select id="filter-profile" aria-label="Filter by Profile" class="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 focus:border-brand-500 outline-none">
+          <option value="all">All Profiles</option>
+        </select>
+
+        <!-- Source Filter -->
+        <select id="filter-source" aria-label="Filter by Source" class="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 focus:border-brand-500 outline-none">
+          <option value="all">All Sources</option>
+          <option value="LinkedIn Jobs">LinkedIn Jobs</option>
+          <option value="LinkedIn Posts">LinkedIn Posts</option>
+          <option value="Indeed">Indeed</option>
+          <option value="Google Jobs">Google Jobs</option>
+          <option value="Remote Boards">Remote Boards</option>
+        </select>
+
+        <!-- Location Filter -->
+        <select id="filter-location" aria-label="Filter by Location" class="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 focus:border-brand-500 outline-none">
+          <option value="all">All Locations</option>
+          <option value="__remote__">Remote Only</option>
+        </select>
+
+        <!-- Relevance Status Filter -->
+        <select id="filter-status" aria-label="Filter by Relevance Status" class="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 focus:border-brand-500 outline-none">
+          <option value="all">All Statuses</option>
+          <option value="unrated">Unrated</option>
+          <option value="relevant">👍 Relevant</option>
+          <option value="not_relevant">👎 Not Relevant</option>
+        </select>
+      </div>
+    </section>
+
+    <!-- Date-Wise Job Feed (All Jobs, No Artificial Pagination Caps) -->
+    <section id="job-feed-container" aria-label="Job Feed" class="space-y-8 pb-12">
+      <!-- Loading skeleton initially -->
+      <div class="bg-white rounded-2xl border border-slate-200 p-10 text-center text-slate-500 text-sm">
+        Loading jobs from GitHub repository…
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Settings & GitHub Connection Modal -->
+  <div id="modal-settings" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-lg overflow-hidden">
+      <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-bold text-slate-900">GitHub &amp; Gemini API Settings</h3>
+          <p class="text-xs text-slate-500">Credentials are stored only in this browser for API authentication.</p>
+        </div>
+        <button type="button" data-close-modal="modal-settings" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+      <form id="form-settings" class="p-6 space-y-4">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div class="sm:col-span-2 space-y-1">
+            <label for="settings-repo" class="block text-xs font-semibold text-slate-700">GitHub Repo (owner/repo)</label>
+            <input
+              id="settings-repo"
+              type="text"
+              required
+              placeholder="username/job-search-aggregator"
+              class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 outline-none"
+            />
+          </div>
+          <div class="space-y-1">
+            <label for="settings-branch" class="block text-xs font-semibold text-slate-700">Branch</label>
+            <input
+              id="settings-branch"
+              type="text"
+              value="main"
+              placeholder="main"
+              class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 outline-none"
+            />
+          </div>
+        </div>
+
+        <div class="space-y-1">
+          <label for="settings-pat" class="block text-xs font-semibold text-slate-700">GitHub Fine-Grained PAT</label>
+          <div class="relative">
+            <input
+              id="settings-pat"
+              type="password"
+              autocomplete="off"
+              placeholder="github_pat_..."
+              class="w-full rounded-lg border border-slate-300 px-3 py-2 pr-14 text-sm focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 outline-none"
+            />
+            <button type="button" data-toggle-secret="settings-pat" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs font-medium text-slate-500 hover:text-slate-800">Show</button>
+          </div>
+          <p class="text-[11px] text-slate-500">Required repository permissions: <strong>Contents (Read &amp; Write)</strong> and <strong>Actions (Read &amp; Write)</strong>.</p>
+        </div>
+
+        <div class="space-y-1">
+          <label for="settings-gemini" class="block text-xs font-semibold text-slate-700">Gemini API Key (Free Tier — gemini-2.5-flash)</label>
+          <div class="relative">
+            <input
+              id="settings-gemini"
+              type="password"
+              autocomplete="off"
+              placeholder="AIza..."
+              class="w-full rounded-lg border border-slate-300 px-3 py-2 pr-14 text-sm focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 outline-none"
+            />
+            <button type="button" data-toggle-secret="settings-gemini" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs font-medium text-slate-500 hover:text-slate-800">Show</button>
+          </div>
+          <p class="text-[11px] text-slate-500">Used client-side only when you drop a resume to extract target roles, skills, and LinkedIn queries.</p>
+        </div>
+
+        <div id="settings-feedback" class="hidden rounded-lg px-3 py-2 text-xs font-medium"></div>
+
+        <div class="rounded-lg bg-slate-50 border border-slate-200 p-3 text-[11px] text-slate-600">
+          <strong>GitHub-Only Data Persistence:</strong> All profiles, fetched jobs, deduplication ledgers, and relevance learning weights are stored exclusively in <code>data/*.json</code> inside your repository — never in browser storage.
+        </div>
+
+        <div class="flex items-center justify-between pt-2">
+          <button id="btn-clear-settings" type="button" class="text-xs font-medium text-rose-600 hover:text-rose-700">Clear Credentials</button>
+          <div class="flex items-center gap-2">
+            <button type="button" data-close-modal="modal-settings" class="px-4 py-2 rounded-lg border border-slate-200 text-sm font-medium text-slate-700 hover:bg-slate-50">Cancel</button>
+            <button id="btn-save-settings" type="submit" class="px-4 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-semibold shadow-xs transition">Test &amp; Save</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Create / Re-parse Profile (Resume Drop) Modal -->
+  <div id="modal-profile" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+    <div class="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-2xl my-8 overflow-hidden">
+      <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+        <div>
+          <h3 id="modal-profile-title" class="text-base font-bold text-slate-900">Drop Resume to Create Profile</h3>
+          <p class="text-xs text-slate-500">Parsed locally in your browser via pdf.js / mammoth.js &amp; analyzed with Gemini 2.5 Flash.</p>
+        </div>
+        <button type="button" data-close-modal="modal-profile" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+      <div class="p-6 space-y-5 max-h-[80vh] overflow-y-auto">
+        <!-- Profile Name -->
+        <div class="space-y-1">
+          <label for="new-profile-name" class="block text-xs font-semibold text-slate-700">Profile Name</label>
+          <input
+            id="new-profile-name"
+            type="text"
+            placeholder="e.g., Wife's Profile, Primary Profile, Product Roles…"
+            class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 outline-none"
+          />
+        </div>
+
+        <!-- Drag & Drop Resume Zone -->
+        <div
+          id="resume-drop-zone"
+          class="border-2 border-dashed border-slate-300 rounded-xl p-6 text-center hover:border-brand-400 hover:bg-slate-50 transition cursor-pointer"
+        >
+          <input id="resume-file-input" type="file" accept=".pdf,.docx" class="hidden" />
+          <div class="space-y-2">
+            <div class="w-10 h-10 rounded-full bg-brand-50 text-brand-600 mx-auto flex items-center justify-center">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+              </svg>
+            </div>
+            <p class="text-sm font-semibold text-slate-800">Drop a <code>.pdf</code> or <code>.docx</code> resume here, or click to browse</p>
+            <p class="text-xs text-slate-500">Gemini 2.5 Flash automatically extracts target roles, core skills, experience levels, and LinkedIn post queries.</p>
+          </div>
+        </div>
+
+        <!-- Parsing Status -->
+        <div id="resume-parse-status" class="hidden rounded-xl p-3.5 text-xs font-medium flex items-center gap-2.5"></div>
+
+        <!-- Extracted / Manual Profile Fields -->
+        <div class="space-y-4 pt-2 border-t border-slate-200">
+          <div class="flex items-center justify-between">
+            <h4 class="text-xs font-bold uppercase tracking-wider text-slate-500">Profile Criteria (Review or Enter Manually)</h4>
+            <span id="new-profile-filename" class="text-xs text-slate-400"></span>
+          </div>
+
+          <div class="space-y-1">
+            <label for="new-profile-roles" class="block text-xs font-semibold text-slate-700">Target Roles (comma-separated)</label>
+            <input
+              id="new-profile-roles"
+              type="text"
+              placeholder="Product Manager, Senior Product Manager, Technical PM"
+              class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-brand-500 outline-none"
+            />
+          </div>
+
+          <div class="space-y-1">
+            <label for="new-profile-keywords" class="block text-xs font-semibold text-slate-700">Core Keywords / Skills (comma-separated)</label>
+            <textarea
+              id="new-profile-keywords"
+              rows="2"
+              placeholder="B2B SaaS, Product Strategy, SQL, Agile, Analytics, APIs"
+              class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-brand-500 outline-none"
+            ></textarea>
+          </div>
+
+          <div class="space-y-1">
+            <label for="new-profile-locations" class="block text-xs font-semibold text-slate-700">Target Locations (comma-separated)</label>
+            <input
+              id="new-profile-locations"
+              type="text"
+              value="Dubai, Abu Dhabi, UAE, Remote"
+              placeholder="Abu Dhabi, Dubai, UAE, Remote, Europe"
+              class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-brand-500 outline-none"
+            />
+          </div>
+
+          <div class="space-y-1.5">
+            <label class="block text-xs font-semibold text-slate-700">Experience Levels</label>
+            <div id="new-profile-exp-levels" class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              <!-- Rendered dynamically -->
+            </div>
+          </div>
+
+          <div class="space-y-1">
+            <label for="new-profile-li-queries" class="block text-xs font-semibold text-slate-700">LinkedIn Hiring Post Queries (one per line)</label>
+            <textarea
+              id="new-profile-li-queries"
+              rows="3"
+              placeholder='"hiring" "Product Manager" "Dubai"&#10;"looking for" "Senior Product Manager" "Remote"'
+              class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-mono focus:border-brand-500 outline-none"
+            ></textarea>
+          </div>
+        </div>
+      </div>
+
+      <div class="px-6 py-4 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2">
+        <button type="button" data-close-modal="modal-profile" class="px-4 py-2 rounded-lg border border-slate-200 bg-white text-sm font-medium text-slate-700 hover:bg-slate-50">Cancel</button>
+        <button id="btn-submit-profile" type="button" class="px-4 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-semibold shadow-xs transition">Save Profile to GitHub</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-[calc(100vw-2rem)] pointer-events-none"></div>
+
+  <script src="app.js" defer></script>
+</body>
+</html>
