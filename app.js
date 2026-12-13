@@ -2229,10 +2229,16 @@ ${truncated}`;
   // Bootstrap
   // ---------------------------------------------------------------------------
 
-  document.addEventListener("DOMContentLoaded", () => {
+  function bootstrapApp() {
     loadAuthConfig();
     bindEvents();
     renderAll();
     loadAllDataFromGitHub(false);
-  });
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", bootstrapApp);
+  } else {
+    bootstrapApp();
+  }
 })();

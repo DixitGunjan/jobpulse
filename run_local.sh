@@ -228,4 +228,24 @@ if [[ "$AUTO_OPEN" == true ]] && command -v open >/dev/null 2>&1; then
   (sleep 1 && open "$URL") >/dev/null 2>&1 &
 fi
 
-exec "$VENV_PY" -m http.server "$SELECTED_PORT" --bind 127.0.0.1
+exec "$VENV_PY" - "$SELECTED_PORT" <<'PY'
+import http.server
+import socketserver
+import sys
+
+port = int(sys.argv[1])
+
+class NoCacheHandler(http.server.SimpleHTTPRequestHandler):
+    def end_headers(self):
+        self.send_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
+        self.send_header("Pragma", "no-cache")
+        self.send_header("Expires", "0")
+        super().end_headers()
+
+socketserver.TCPServer.allow_reuse_address = True
+with socketserver.TCPServer(("127.0.0.1", port), NoCacheHandler) as httpd:
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        pass
+PY
