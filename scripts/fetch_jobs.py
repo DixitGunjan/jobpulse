@@ -40,6 +40,7 @@ import random
 import re
 import sys
 import time
+import unicodedata
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -641,14 +642,27 @@ def matches_experience_level(
     return True, primary_label
 
 
+def normalize_unicode_text(text: str) -> str:
+    """Normalize fancy Unicode bold/italic fonts (e.g. 𝗥𝗲𝗮𝗰𝘁.𝗷𝘀 -> React.js) for accurate matching."""
+    return unicodedata.normalize("NFKC", safe_str(text))
+
+
 def contains_term(text: str, term: str) -> bool:
-    clean_term = safe_str(term).strip()
-    if not clean_term:
+    clean_term = normalize_unicode_text(term).strip()
+    norm_text = normalize_unicode_text(text)
+    if not clean_term or not norm_text:
         return False
     escaped = re.escape(clean_term)
     prefix = r"(?<!\w)" if re.match(r"^\w", clean_term) else ""
     suffix = r"(?!\w)" if re.search(r"\w$", clean_term) else ""
-    return bool(re.search(f"{prefix}{escaped}{suffix}", text, re.IGNORECASE))
+    if re.search(f"{prefix}{escaped}{suffix}", norm_text, re.IGNORECASE):
+        return True
+    # Also match common punctuation/spacing variants: "Node.js" <-> "Nodejs", "Full Stack" <-> "Fullstack"
+    compact_term = re.sub(r"[\s.\-]+", "", clean_term)
+    if len(compact_term) >= 4 and compact_term.lower() != clean_term.lower():
+        if re.search(rf"(?<!\w){re.escape(compact_term)}(?!\w)", norm_text, re.IGNORECASE):
+            return True
+    return False
 
 
 def expand_profile_location_terms(profile_locations: list[str]) -> tuple[set[str], set[str], bool]:
@@ -682,16 +696,19 @@ def expand_profile_location_terms(profile_locations: list[str]) -> tuple[set[str
 def is_location_eligible(job: dict[str, Any], profile_locations: list[str]) -> bool:
     """
     Strict geographic eligibility filter:
-      - Accepts jobs whose location matches the profile's target cities/countries/regions
-      - Accepts truly borderless Worldwide / Anywhere / plain Remote jobs when 'Remote' is configured
+      - If no locations are selected in the profile: restricts strictly to truly borderless
+        Worldwide / Anywhere / plain Remote roles (never pulls random US/EU-locked listings).
+      - Accepts jobs whose location matches the profile's target cities/countries/regions.
+      - Accepts truly borderless Worldwide / Anywhere / plain Remote jobs when 'Remote' is configured.
       - Rejects foreign country-locked listings (e.g., 'Remote, USA', 'Austin, TX, USA',
         'London, UK', 'Berlin, Germany (Remote)', 'US Only', 'Europe Only') unless the user
         explicitly included that country/region in profile.locations!
     """
-    if not profile_locations:
-        return True
+    effective_locations = [safe_str(l) for l in (profile_locations or []) if safe_str(l)]
+    if not effective_locations:
+        effective_locations = ["Worldwide"]
 
-    allowed_terms, allowed_region_keys, wants_remote = expand_profile_location_terms(profile_locations)
+    allowed_terms, allowed_region_keys, wants_remote = expand_profile_location_terms(effective_locations)
     job_loc = safe_str(job.get("location"))
     job_loc_low = job_loc.lower()
     title_and_snippet = f"{safe_str(job.get('title'))} {safe_str(job.get('snippet'))}"
@@ -754,11 +771,11 @@ def evaluate_and_score_job(
     Filter & score a candidate job for a profile.
     Returns (accepted, score, matched_keywords, detected_experience_level).
     """
-    title = safe_str(job.get("title"))
-    company = safe_str(job.get("company"))
-    snippet = safe_str(job.get("snippet"))
-    location = safe_str(job.get("location"))
-    explicit_level = safe_str(job.get("experience_level"))
+    title = normalize_unicode_text(job.get("title"))
+    company = normalize_unicode_text(job.get("company"))
+    snippet = normalize_unicode_text(job.get("snippet"))
+    location = normalize_unicode_text(job.get("location"))
+    explicit_level = normalize_unicode_text(job.get("experience_level"))
 
     if not title or not safe_str(job.get("url")):
         return False, 0.0, [], "Unspecified"
@@ -796,6 +813,9 @@ def evaluate_and_score_job(
     boosted_keywords: dict[str, Any] = profile.get("boosted_keywords") or {}
     downweighted_terms: dict[str, Any] = profile.get("downweighted_terms") or {}
 
+    # Generic seniority/title noise tokens that should NOT count as a role match on their own
+    generic_role_words = {"senior", "junior", "lead", "staff", "principal", "associate", "mid", "level", "manager", "specialist", "consultant", "engineer", "developer"}
+
     role_hit = False
     for role in target_roles:
         if contains_term(title, role):
@@ -807,18 +827,23 @@ def evaluate_and_score_job(
             role_tokens = [t for t in normalize_text_key(role).split() if len(t) > 2]
             if role_tokens:
                 hits = sum(1 for t in role_tokens if contains_term(title, t))
+                specific_hits = sum(
+                    1 for t in role_tokens if t not in generic_role_words and contains_term(title, t)
+                )
                 ratio = hits / len(role_tokens)
-                if ratio >= 0.66:
+                if ratio >= 0.66 and specific_hits >= 1:
                     score += 18.0
                     role_hit = True
-                elif hits >= 1:
-                    score += 6.0 * hits
+                elif specific_hits >= 1:
+                    score += 7.0 * specific_hits
 
     core_hits = 0
+    title_kw_hits = 0
     for kw in core_keywords:
         if contains_term(title, kw):
             score += 12.0
             core_hits += 1
+            title_kw_hits += 1
             if kw not in matched_keywords:
                 matched_keywords.append(kw)
         elif contains_term(snippet, kw):
@@ -827,9 +852,7 @@ def evaluate_and_score_job(
             if kw not in matched_keywords:
                 matched_keywords.append(kw)
 
-    if require_keyword_match and not role_hit and core_hits < 2:
-        return False, 0.0, [], detected_level
-
+    boost_hits = 0
     for term, raw_weight in boosted_keywords.items():
         try:
             weight = float(raw_weight)
@@ -839,10 +862,24 @@ def evaluate_and_score_job(
             continue
         if contains_term(title, term):
             score += min(weight, 5.0) * 10.0
+            boost_hits += 1
+            title_kw_hits += 1
             if term not in matched_keywords:
                 matched_keywords.append(term)
         elif contains_term(f"{company} {snippet}", term):
             score += min(weight, 5.0) * 5.0
+            boost_hits += 1
+
+    # Strict relevance gate across ALL sources (prevents unrelated sponsored/noisy listings
+    # like 'Chiller Technician', 'Land Surveyor', 'Ductman' from ever entering the feed)
+    if target_roles or core_keywords:
+        if require_keyword_match:
+            if not role_hit and title_kw_hits == 0 and (core_hits + boost_hits) < 2:
+                return False, 0.0, [], detected_level
+        else:
+            # Even for direct board queries, require at least a role match, a title skill match, or >=2 skill matches
+            if not role_hit and title_kw_hits == 0 and (core_hits + boost_hits) < 2:
+                return False, 0.0, [], detected_level
 
     penalty = 0.0
     for term, raw_weight in downweighted_terms.items():
@@ -1003,16 +1040,29 @@ def _scrape_single_jobspy_task(
 def fetch_jobspy_for_profile(
     profile: dict[str, Any],
     sync_window: dict[str, Any],
-) -> list[dict[str, Any]]:
+    query_watermarks: dict[str, str] | None = None,
+    lookback_override: int | None = None,
+) -> tuple[list[dict[str, Any]], list[str]]:
     if scrape_jobs is None:
         logger.warning("python-jobspy is not installed; skipping Job Boards fetch.")
-        return []
+        return [], []
 
     roles = [safe_str(r) for r in (profile.get("target_roles") or []) if safe_str(r)]
     raw_locations = [safe_str(l) for l in (profile.get("locations") or []) if safe_str(l)]
     if not roles:
         logger.info("Profile '%s' has no target_roles; skipping JobSpy.", profile.get("name"))
-        return []
+        return [], []
+
+    # If user selected NO locations at all, skip country-locked JobSpy boards (let Remotive/WWR/DDG supply worldwide remote)
+    if not raw_locations:
+        logger.info(
+            "Profile '%s' has no locations selected; skipping country-locked JobSpy boards and using Worldwide Remote feeds.",
+            profile.get("name"),
+        )
+        return [], []
+
+    watermarks = query_watermarks or {}
+    executed_query_keys: list[str] = []
 
     # Collapse redundant synonyms like "UAE" + "United Arab Emirates"
     query_locations = deduplicate_query_locations(raw_locations)
@@ -1020,14 +1070,11 @@ def fetch_jobspy_for_profile(
     wants_remote = any(is_remote_location_label(l) for l in query_locations)
     _, allowed_region_keys, _ = expand_profile_location_terms(raw_locations)
 
-    # Build accurate (location, force_remote, country_override) targets:
-    # Avoid querying Indeed USA for "Remote" when user is targeting non-US regions (e.g. UAE)!
     jobspy_loc_targets: list[tuple[str, bool, str | None]] = []
     for loc in non_remote_locs:
         jobspy_loc_targets.append((loc, False, None))
     if wants_remote:
         if non_remote_locs:
-            # Query Remote roles scoped to each target country (e.g. Remote in United Arab Emirates)
             seen_countries: set[str] = set()
             for loc in non_remote_locs:
                 c = resolve_country_indeed(loc)
@@ -1036,12 +1083,26 @@ def fetch_jobspy_for_profile(
                     jobspy_loc_targets.append((c, True, c))
         elif "usa" in allowed_region_keys:
             jobspy_loc_targets.append(("Remote", True, "USA"))
+
+    if not jobspy_loc_targets:
+        return [], []
+
+    def task_window(role: str, loc: str, f_rem: bool) -> tuple[int, str, str]:
+        q_key = f"{role.lower()}|{loc.lower()}|{'remote' if f_rem else 'local'}"
+        if lookback_override is not None and lookback_override > 0:
+            hrs = lookback_override
+        elif q_key in watermarks:
+            hrs = DAILY_LOOKBACK_HOURS
+        elif sync_window["mode"].startswith("daily_") and not watermarks:
+            # Legacy profile already synced before per-query watermarks existed -> keep 24h
+            hrs = sync_window["lookback_hours"]
         else:
-            jobspy_loc_targets.append(("Worldwide", True, "USA"))
+            # Brand-new (role, location) pair -> 30-day initial backfill!
+            hrs = INITIAL_LOOKBACK_HOURS
+        g_hint = "since yesterday" if hrs <= 24 else ("past week" if hrs <= 168 else "past month")
+        return hrs, g_hint, q_key
 
     sites = ["indeed", "linkedin", "google"]
-    lookback_hours = sync_window["lookback_hours"]
-    google_time_hint = sync_window["google_time_hint"]
 
     # Track consecutive empty responses on Google Jobs (often blocked on cloud runner IPs)
     google_empty_streak = 0
@@ -1050,14 +1111,17 @@ def fetch_jobspy_for_profile(
     def run_site_queue(site_name: str) -> list[dict[str, Any]]:
         nonlocal google_empty_streak, google_disabled
         site_results: list[dict[str, Any]] = []
-        site_tasks = [(role, loc, f_rem, c_ov) for role in roles for (loc, f_rem, c_ov) in jobspy_loc_targets]
+        site_tasks = [
+            (role, loc, f_rem, c_ov, *task_window(role, loc, f_rem))
+            for role in roles
+            for (loc, f_rem, c_ov) in jobspy_loc_targets
+        ]
 
-        # Run Indeed concurrently (fast & resilient), LinkedIn gently (avoids 429 bursts), Google with circuit breaker
         if site_name == "indeed":
             with ThreadPoolExecutor(max_workers=max(1, JOBSPY_WORKERS)) as indeed_pool:
                 futs = [
-                    indeed_pool.submit(_scrape_single_jobspy_task, "indeed", role, loc, lookback_hours, google_time_hint, f_rem, c_ov)
-                    for role, loc, f_rem, c_ov in site_tasks
+                    indeed_pool.submit(_scrape_single_jobspy_task, "indeed", role, loc, hrs, g_hint, f_rem, c_ov)
+                    for role, loc, f_rem, c_ov, hrs, g_hint, _ in site_tasks
                 ]
                 for fut in as_completed(futs):
                     try:
@@ -1067,11 +1131,10 @@ def fetch_jobspy_for_profile(
             return site_results
 
         if site_name == "linkedin":
-            # Limit LinkedIn concurrency to 2 workers to reduce 429 rate-limiting on GitHub runners
             with ThreadPoolExecutor(max_workers=2) as li_pool:
                 futs = [
-                    li_pool.submit(_scrape_single_jobspy_task, "linkedin", role, loc, lookback_hours, google_time_hint, f_rem, c_ov)
-                    for role, loc, f_rem, c_ov in site_tasks
+                    li_pool.submit(_scrape_single_jobspy_task, "linkedin", role, loc, hrs, g_hint, f_rem, c_ov)
+                    for role, loc, f_rem, c_ov, hrs, g_hint, _ in site_tasks
                 ]
                 for fut in as_completed(futs):
                     try:
@@ -1080,11 +1143,10 @@ def fetch_jobspy_for_profile(
                         logger.warning("JobSpy [linkedin] worker exception: %s", exc)
             return site_results
 
-        # Google Jobs: circuit-break after 4 consecutive empty queries so blocked datacenter IPs don't waste time
-        for role, loc, f_rem, c_ov in site_tasks:
+        for role, loc, f_rem, c_ov, hrs, g_hint, _ in site_tasks:
             if google_disabled:
                 break
-            batch = _scrape_single_jobspy_task("google", role, loc, lookback_hours, google_time_hint, f_rem, c_ov)
+            batch = _scrape_single_jobspy_task("google", role, loc, hrs, g_hint, f_rem, c_ov)
             if batch:
                 google_empty_streak = 0
                 site_results.extend(batch)
@@ -1095,11 +1157,15 @@ def fetch_jobspy_for_profile(
                     logger.info("JobSpy [google] returned 0 results 4x in a row; skipping remaining Google queries for this run.")
         return site_results
 
+    for role in roles:
+        for loc, f_rem, _ in jobspy_loc_targets:
+            _, _, qk = task_window(role, loc, f_rem)
+            executed_query_keys.append(qk)
+
     total_tasks = len(roles) * len(jobspy_loc_targets) * len(sites)
     logger.info(
-        "JobSpy starting up to %d queries across [indeed, linkedin, google] (hours_old=%d, mode=%s) for profile '%s'",
+        "JobSpy starting up to %d queries across [indeed, linkedin, google] (default_mode=%s) for profile '%s'",
         total_tasks,
-        lookback_hours,
         sync_window["mode"],
         profile.get("name"),
     )
@@ -1120,7 +1186,7 @@ def fetch_jobspy_for_profile(
         profile.get("name"),
         time.monotonic() - t0,
     )
-    return results
+    return results, executed_query_keys
 
 
 # ---------------------------------------------------------------------------
@@ -1599,10 +1665,11 @@ def run_fetch(
 
         profile_seen_entry = seen_profiles.setdefault(
             profile_id,
-            {"last_synced_at": None, "last_sync_mode": None, "urls": [], "composite_hashes": []},
+            {"last_synced_at": None, "last_sync_mode": None, "query_watermarks": {}, "urls": [], "composite_hashes": []},
         )
         seen_urls: set[str] = set(profile_seen_entry.get("urls") or [])
         seen_hashes: set[str] = set(profile_seen_entry.get("composite_hashes") or [])
+        query_watermarks: dict[str, str] = dict(profile_seen_entry.get("query_watermarks") or {})
 
         for date_jobs in jobs_by_date.values():
             for existing_job in date_jobs:
@@ -1614,10 +1681,11 @@ def run_fetch(
 
         # Run JobSpy and LinkedIn Posts (DDG) concurrently for this profile
         jobspy_jobs: list[dict[str, Any]] = []
+        executed_qkeys: list[str] = []
         ddg_jobs: list[dict[str, Any]] = []
         with ThreadPoolExecutor(max_workers=2) as source_pool:
             fut_jobspy = (
-                source_pool.submit(fetch_jobspy_for_profile, profile, sync_window)
+                source_pool.submit(fetch_jobspy_for_profile, profile, sync_window, query_watermarks, lookback_hours_override)
                 if not skip_jobspy
                 else None
             )
@@ -1627,9 +1695,16 @@ def run_fetch(
                 else None
             )
             if fut_jobspy is not None:
-                jobspy_jobs = fut_jobspy.result()
+                jobspy_jobs, executed_qkeys = fut_jobspy.result()
             if fut_ddg is not None:
                 ddg_jobs = fut_ddg.result()
+
+        # Check whether any newly added (role, location) query ran a 30d backfill
+        effective_post_filter_hours = (
+            max(lookback_hours, INITIAL_LOOKBACK_HOURS)
+            if (executed_qkeys and any(qk not in query_watermarks for qk in executed_qkeys) and bool(query_watermarks))
+            else lookback_hours
+        )
 
         candidate_batches: list[tuple[list[dict[str, Any]], bool]] = [
             (jobspy_jobs, False),
@@ -1649,8 +1724,8 @@ def run_fetch(
 
         for batch, require_kw_match in candidate_batches:
             for raw_job in batch:
-                # Enforce lookback date filter (30d on first run, 24h on daily runs)
-                if not is_within_lookback_window(raw_job.get("date_posted", ""), lookback_hours):
+                # Enforce lookback date filter (30d on first run / new query, 24h on daily runs)
+                if not is_within_lookback_window(raw_job.get("date_posted", ""), effective_post_filter_hours):
                     profile_filtered += 1
                     continue
 
@@ -1709,10 +1784,14 @@ def run_fetch(
                 newly_accepted_today.append(job_record)
                 profile_new += 1
 
-        # Record per-profile last_synced_at so future runs use fast 24h incremental window
+        # Record per-profile + per-query watermarks so future runs only fetch 24h for existing queries
+        for qk in executed_qkeys:
+            query_watermarks[qk] = run_timestamp
+
         seen_profiles[profile_id] = {
             "last_synced_at": run_timestamp,
             "last_sync_mode": sync_window["mode"],
+            "query_watermarks": dict(sorted(query_watermarks.items())),
             "urls": sorted(seen_urls),
             "composite_hashes": sorted(seen_hashes),
         }
