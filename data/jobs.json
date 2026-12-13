@@ -33,7 +33,7 @@
         "matched_keywords": [
           "Full Stack Software Engineer"
         ],
-        "relevance_score": 128.0,
+        "relevance_score": 128,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -61,7 +61,7 @@
         "matched_keywords": [
           "Full Stack Software Engineer"
         ],
-        "relevance_score": 128.0,
+        "relevance_score": 128,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -89,7 +89,7 @@
         "matched_keywords": [
           "Senior Software Engineer"
         ],
-        "relevance_score": 122.0,
+        "relevance_score": 122,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -117,11 +117,11 @@
         "matched_keywords": [
           "Full Stack Software Engineer"
         ],
-        "relevance_score": 122.0,
+        "relevance_score": 122,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
-        "applied": false,
-        "applied_at": null
+        "applied": true,
+        "applied_at": "2026-12-13T18:22:16Z"
       },
       {
         "id": "job_c109dcd197f80546",
@@ -146,7 +146,7 @@
           "Java Full Stack Developer",
           "Java"
         ],
-        "relevance_score": 116.0,
+        "relevance_score": 116,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -172,7 +172,7 @@
         "experience_level": "Unspecified",
         "snippet": "",
         "matched_keywords": [],
-        "relevance_score": 108.0,
+        "relevance_score": 108,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -200,7 +200,7 @@
         "matched_keywords": [
           "TypeScript"
         ],
-        "relevance_score": 108.0,
+        "relevance_score": 108,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -228,7 +228,7 @@
         "matched_keywords": [
           "Java"
         ],
-        "relevance_score": 108.0,
+        "relevance_score": 108,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -256,7 +256,7 @@
         "matched_keywords": [
           "Senior Full Stack Engineer"
         ],
-        "relevance_score": 104.0,
+        "relevance_score": 104,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -284,7 +284,7 @@
         "matched_keywords": [
           "Java"
         ],
-        "relevance_score": 100.0,
+        "relevance_score": 100,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -315,7 +315,7 @@
           "Spring Boot",
           "Microservices"
         ],
-        "relevance_score": 94.0,
+        "relevance_score": 94,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -343,7 +343,7 @@
         "matched_keywords": [
           "Senior Software Engineer"
         ],
-        "relevance_score": 94.0,
+        "relevance_score": 94,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -371,7 +371,7 @@
         "matched_keywords": [
           "Senior Software Engineer"
         ],
-        "relevance_score": 94.0,
+        "relevance_score": 94,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -399,7 +399,7 @@
         "matched_keywords": [
           "Senior Software Engineer"
         ],
-        "relevance_score": 93.0,
+        "relevance_score": 93,
         "relevance_status": "unrated",
         "feedback_updated_at": null
       },
@@ -427,7 +427,7 @@
           "Spring Boot",
           "AWS"
         ],
-        "relevance_score": 93.0,
+        "relevance_score": 93,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -455,7 +455,7 @@
         "matched_keywords": [
           "Java"
         ],
-        "relevance_score": 87.0,
+        "relevance_score": 87,
         "relevance_status": "unrated",
         "feedback_updated_at": null
       },
@@ -481,7 +481,7 @@
         "matched_keywords": [
           "Senior Full Stack Engineer"
         ],
-        "relevance_score": 86.0,
+        "relevance_score": 86,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -509,7 +509,7 @@
         "matched_keywords": [
           "Senior Full Stack Engineer"
         ],
-        "relevance_score": 86.0,
+        "relevance_score": 86,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -538,7 +538,7 @@
           "Java",
           "Microservices"
         ],
-        "relevance_score": 85.0,
+        "relevance_score": 85,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -564,7 +564,7 @@
         "experience_level": "Unspecified",
         "snippet": "Headquarters: Australia URL: http://yooli.co Job description We are seeking a highly skilled Senior Software Engineer to join our team and contribute to the transformative tech evolution in healthcare. This critical role involves developing, integrating, and optimising our backend and database systems. You will work closely with our Chief Engineer and CTO to build and refine our software solutions, ensuring they remain at the cutting edge of inn…",
         "matched_keywords": [],
-        "relevance_score": 84.0,
+        "relevance_score": 84,
         "relevance_status": "unrated",
         "feedback_updated_at": null
       },
@@ -590,7 +590,7 @@
         "matched_keywords": [
           "Node.js"
         ],
-        "relevance_score": 84.0,
+        "relevance_score": 84,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -618,7 +618,7 @@
         "matched_keywords": [
           "Senior Full Stack Engineer"
         ],
-        "relevance_score": 82.0,
+        "relevance_score": 82,
         "relevance_status": "unrated",
         "feedback_updated_at": null
       },
@@ -645,7 +645,7 @@
           "Senior Software Engineer",
           "Terraform"
         ],
-        "relevance_score": 81.0,
+        "relevance_score": 81,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -671,7 +671,7 @@
         "experience_level": "Unspecified",
         "snippet": "",
         "matched_keywords": [],
-        "relevance_score": 79.0,
+        "relevance_score": 79,
         "relevance_status": "unrated",
         "feedback_updated_at": null
       },
@@ -695,7 +695,7 @@
         "experience_level": "Unspecified",
         "snippet": "",
         "matched_keywords": [],
-        "relevance_score": 79.0,
+        "relevance_score": 79,
         "relevance_status": "unrated",
         "feedback_updated_at": null
       },
@@ -719,7 +719,7 @@
         "experience_level": "Unspecified",
         "snippet": "We Are Hiring – Full Stack Engineer | Dubai, UAE Finesse Direct is looking for a Full Stack Engineer to build web applications and APIs for AI and data products. 📍 Location: Dubai, UAE 💼 ...",
         "matched_keywords": [],
-        "relevance_score": 78.0,
+        "relevance_score": 78,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -745,7 +745,7 @@
         "experience_level": "Unspecified",
         "snippet": "📢 WE’RE HIRING: Full-Stack Developer – Internal Systems | Dubai FLC Marketing Group is looking for a skilled and hands-on Full-Stack Developer to build, maintain and improve web ...",
         "matched_keywords": [],
-        "relevance_score": 78.0,
+        "relevance_score": 78,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -771,7 +771,7 @@
         "experience_level": "Senior",
         "snippet": "We Are Hiring – Senior Full Stack Developer | Dubai, UAE 📍 Location: Dubai, UAE 🏢 Work Mode: Onsite 💼 Experience: 3–5 Years 💰 Salary: AED 15,000–16,000 We are looking for an ...",
         "matched_keywords": [],
-        "relevance_score": 78.0,
+        "relevance_score": 78,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -797,7 +797,7 @@
         "experience_level": "Senior",
         "snippet": "Headquarters: Remote - Poland Role Description As a Product Engineer at Dropbox, you will play a pivotal role in shaping the future of collaboration and file sharing. Your responsibilities will revolve around developing and enhancing our suite of Dropbox Products to deliver exceptional user experiences. You will work closely with cross-functional teams, turning innovative ideas into robust, scalable, and user-friendly features. This year, Dropbo…",
         "matched_keywords": [],
-        "relevance_score": 77.0,
+        "relevance_score": 77,
         "relevance_status": "unrated",
         "feedback_updated_at": null
       },
@@ -823,7 +823,7 @@
         "matched_keywords": [
           "TypeScript"
         ],
-        "relevance_score": 76.0,
+        "relevance_score": 76,
         "relevance_status": "unrated",
         "feedback_updated_at": null
       },
@@ -849,7 +849,7 @@
         "matched_keywords": [
           "Senior Software Engineer"
         ],
-        "relevance_score": 76.0,
+        "relevance_score": 76,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -877,7 +877,7 @@
         "matched_keywords": [
           "Senior Software Engineer"
         ],
-        "relevance_score": 76.0,
+        "relevance_score": 76,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -905,7 +905,7 @@
         "matched_keywords": [
           "Senior Software Engineer"
         ],
-        "relevance_score": 76.0,
+        "relevance_score": 76,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -933,7 +933,7 @@
         "matched_keywords": [
           "Senior Software Engineer"
         ],
-        "relevance_score": 76.0,
+        "relevance_score": 76,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -961,7 +961,7 @@
         "matched_keywords": [
           "Senior Software Engineer"
         ],
-        "relevance_score": 76.0,
+        "relevance_score": 76,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -989,7 +989,7 @@
         "matched_keywords": [
           "Senior Software Engineer"
         ],
-        "relevance_score": 76.0,
+        "relevance_score": 76,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -1017,7 +1017,7 @@
         "matched_keywords": [
           "Senior Software Engineer"
         ],
-        "relevance_score": 76.0,
+        "relevance_score": 76,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -1045,7 +1045,7 @@
         "matched_keywords": [
           "Senior Software Engineer"
         ],
-        "relevance_score": 76.0,
+        "relevance_score": 76,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -1074,7 +1074,7 @@
           "Senior Java Developer",
           "Java"
         ],
-        "relevance_score": 76.0,
+        "relevance_score": 76,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -1102,7 +1102,7 @@
         "matched_keywords": [
           "Senior Software Engineer"
         ],
-        "relevance_score": 75.0,
+        "relevance_score": 75,
         "relevance_status": "unrated",
         "feedback_updated_at": null
       },
@@ -1128,7 +1128,7 @@
         "matched_keywords": [
           "Senior Software Engineer"
         ],
-        "relevance_score": 75.0,
+        "relevance_score": 75,
         "relevance_status": "unrated",
         "feedback_updated_at": null
       },
@@ -1154,7 +1154,7 @@
         "matched_keywords": [
           "Senior Software Engineer"
         ],
-        "relevance_score": 75.0,
+        "relevance_score": 75,
         "relevance_status": "unrated",
         "feedback_updated_at": null
       },
@@ -1180,7 +1180,7 @@
         "matched_keywords": [
           "Senior Software Engineer"
         ],
-        "relevance_score": 73.0,
+        "relevance_score": 73,
         "relevance_status": "unrated",
         "feedback_updated_at": null
       },
@@ -1206,7 +1206,7 @@
         "matched_keywords": [
           "Senior Software Engineer"
         ],
-        "relevance_score": 73.0,
+        "relevance_score": 73,
         "relevance_status": "unrated",
         "feedback_updated_at": null
       },
@@ -1232,7 +1232,7 @@
         "matched_keywords": [
           "Node.js"
         ],
-        "relevance_score": 73.0,
+        "relevance_score": 73,
         "relevance_status": "unrated",
         "feedback_updated_at": null
       },
@@ -1256,7 +1256,7 @@
         "experience_level": "Senior",
         "snippet": "Job Title: Senior Full-Stack AI Engineer – Construction ERP **Location:** Dubai, UAE **Work Arrangement:** Hybrid **Employment Type:** Full-time, Long-term, Dedicated Resource **Experience Level:** Senior (Relevant Construction Industry Experience is Mandatory) Job Overview We are looking for an experienced and highly skilled **Senior Full-Stack AI Engineer** to independently lead the technical development and implementation of a customized Cons…",
         "matched_keywords": [],
-        "relevance_score": 72.0,
+        "relevance_score": 72,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -1282,7 +1282,7 @@
         "experience_level": "Unspecified",
         "snippet": "Al Telal Contracting Group is looking for a skilled and motivated **Full Stack Engineer** to join our growing team. We are seeking a technically strong professional with experience in developing, maintaining, and optimizing web applications, managing databases, and building reliable digital solutions to support our business operations. Key Responsibilities: * Design, develop, and maintain responsive web applications. * Build and manage both fron…",
         "matched_keywords": [],
-        "relevance_score": 72.0,
+        "relevance_score": 72,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -1308,7 +1308,7 @@
         "experience_level": "Unspecified",
         "snippet": "**Position Overview** --------------------- We are seeking a motivated, technically curious, and detail-oriented **Full Stack Developer** to join our remote development team. This entry-level position involves developing, testing, maintaining, and improving web applications across both front-end and back-end environments. You will collaborate with experienced developers, designers, and product teams to build responsive user interfaces, develop s…",
         "matched_keywords": [],
-        "relevance_score": 72.0,
+        "relevance_score": 72,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -1334,7 +1334,7 @@
         "experience_level": "Senior",
         "snippet": "",
         "matched_keywords": [],
-        "relevance_score": 72.0,
+        "relevance_score": 72,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -1360,7 +1360,7 @@
         "experience_level": "Senior",
         "snippet": "",
         "matched_keywords": [],
-        "relevance_score": 72.0,
+        "relevance_score": 72,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -1386,7 +1386,7 @@
         "experience_level": "Senior",
         "snippet": "",
         "matched_keywords": [],
-        "relevance_score": 72.0,
+        "relevance_score": 72,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -1412,7 +1412,7 @@
         "experience_level": "Unspecified",
         "snippet": "",
         "matched_keywords": [],
-        "relevance_score": 72.0,
+        "relevance_score": 72,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -1438,7 +1438,7 @@
         "experience_level": "Unspecified",
         "snippet": "",
         "matched_keywords": [],
-        "relevance_score": 72.0,
+        "relevance_score": 72,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -1464,7 +1464,7 @@
         "experience_level": "Unspecified",
         "snippet": "",
         "matched_keywords": [],
-        "relevance_score": 72.0,
+        "relevance_score": 72,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -1490,7 +1490,7 @@
         "experience_level": "Unspecified",
         "snippet": "",
         "matched_keywords": [],
-        "relevance_score": 72.0,
+        "relevance_score": 72,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -1516,7 +1516,7 @@
         "experience_level": "Unspecified",
         "snippet": "",
         "matched_keywords": [],
-        "relevance_score": 72.0,
+        "relevance_score": 72,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -1542,7 +1542,7 @@
         "experience_level": "Unspecified",
         "snippet": "",
         "matched_keywords": [],
-        "relevance_score": 72.0,
+        "relevance_score": 72,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -1571,7 +1571,7 @@
           "Senior Java Developer",
           "Java"
         ],
-        "relevance_score": 70.0,
+        "relevance_score": 70,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -1597,7 +1597,7 @@
         "experience_level": "Unspecified",
         "snippet": "",
         "matched_keywords": [],
-        "relevance_score": 68.0,
+        "relevance_score": 68,
         "relevance_status": "unrated",
         "feedback_updated_at": null
       },
@@ -1621,7 +1621,7 @@
         "experience_level": "Unspecified",
         "snippet": "",
         "matched_keywords": [],
-        "relevance_score": 68.0,
+        "relevance_score": 68,
         "relevance_status": "unrated",
         "feedback_updated_at": null
       },
@@ -1645,7 +1645,7 @@
         "experience_level": "Unspecified",
         "snippet": "",
         "matched_keywords": [],
-        "relevance_score": 68.0,
+        "relevance_score": 68,
         "relevance_status": "unrated",
         "feedback_updated_at": null
       },
@@ -1672,7 +1672,7 @@
           "Java",
           "TypeScript"
         ],
-        "relevance_score": 68.0,
+        "relevance_score": 68,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -1701,7 +1701,7 @@
           "Java",
           "Node.js"
         ],
-        "relevance_score": 67.0,
+        "relevance_score": 67,
         "relevance_status": "unrated",
         "feedback_updated_at": null
       },
@@ -1727,7 +1727,7 @@
         "matched_keywords": [
           "AWS"
         ],
-        "relevance_score": 67.0,
+        "relevance_score": 67,
         "relevance_status": "unrated",
         "feedback_updated_at": null
       },
@@ -1753,7 +1753,7 @@
         "matched_keywords": [
           "Generative AI"
         ],
-        "relevance_score": 67.0,
+        "relevance_score": 67,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -1779,7 +1779,7 @@
         "experience_level": "Senior",
         "snippet": "Headquarters: New York, NY URL: https://lemon.io Lemon.io helps companies in the US and Europe hire experienced engineers, from funded startups to teams like Klarna, Retool, and Pinterest. We’ve been doing this since 2015, and more than 1,500 companies have hired engineers through us. New roles for Senior React Full-stack Engineers come in all the time, and several are open right now. Two ways to work with clients Contract: most roles are contra…",
         "matched_keywords": [],
-        "relevance_score": 66.0,
+        "relevance_score": 66,
         "relevance_status": "unrated",
         "feedback_updated_at": null
       },
@@ -1803,7 +1803,7 @@
         "experience_level": "Unspecified",
         "snippet": "",
         "matched_keywords": [],
-        "relevance_score": 64.0,
+        "relevance_score": 64,
         "relevance_status": "unrated",
         "feedback_updated_at": null
       },
@@ -1829,7 +1829,7 @@
         "matched_keywords": [
           "Java"
         ],
-        "relevance_score": 64.0,
+        "relevance_score": 64,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -1858,7 +1858,7 @@
           "Java",
           "Spring Boot"
         ],
-        "relevance_score": 64.0,
+        "relevance_score": 64,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -1884,7 +1884,7 @@
         "experience_level": "Senior",
         "snippet": "Xylem is a Fortune 500 global water solutions company dedicated to advancing sustainable impact and empowering the people who make water work every day. As a leading water technology company with 23,000 employees operating in over 150 countries, Xylem is at the forefront of addressing the world's most critical water challenges. We invite passionate individuals to join our team, dedicated to exceeding customer expectations through innovative and…",
         "matched_keywords": [],
-        "relevance_score": 62.0,
+        "relevance_score": 62,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -1910,7 +1910,7 @@
         "experience_level": "Unspecified",
         "snippet": "QA Engineer & Software Development Coordinator We’re hiring a hands-on QA Engineer to test our web and mobile applications, coordinate day-to-day work with the development team, and keep senior management updated on project timelines and release readiness. **What you’ll do** * Turn product requirements and user flows into test plans, test cases, and release checklists. * Run functional, regression, end-to-end, and API tests across web, Android,…",
         "matched_keywords": [],
-        "relevance_score": 62.0,
+        "relevance_score": 62,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -1936,7 +1936,7 @@
         "experience_level": "Senior",
         "snippet": "**Years of Experience \\*** Minimum 7+ years **Required Skills \\*** * Knowledge of ETL processes, data integration, data reconciliation, and troubleshooting. * Strong hands-on experience with Oracle and SQL Server databases, including SQL/PLSQL development and troubleshooting. * Experience with API integrations, REST/SOAP services, and SFTP-based file transfers. * Experience supporting applications hosted on Microsoft Azure and hybrid environment…",
         "matched_keywords": [],
-        "relevance_score": 62.0,
+        "relevance_score": 62,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -1962,7 +1962,7 @@
         "experience_level": "Unspecified",
         "snippet": "**Embedded Software Engineer – Sonihull in Abu Dhabi** **Sonihull**, a member of the Alfa Laval group, is a global leader in ultrasonic antifouling systems. Our award-winning Sonihull technology is in use on more than 4,000 vessels worldwide, with a growing footprint in the industrial markets. To strengthen our growth and product innovation, we are looking for an Embedded Software Engineer to join our Abu Dhabi office. As part of Sonihull R&D, y…",
         "matched_keywords": [],
-        "relevance_score": 62.0,
+        "relevance_score": 62,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -1988,7 +1988,7 @@
         "experience_level": "Unspecified",
         "snippet": "**Company:** One of Our Clients **Location:** United Arab Emirates **Job Type:** Full-Time **Salary:** AED 8,000 – 9,000 per month Job Overview One of our clients is looking for an experienced Software Engineer (PHP) to join their IT team. The ideal candidate will have strong backend development experience, excellent PHP programming skills, and the ability to develop, maintain, and optimize scalable web applications. Key Responsibilities * Devel…",
         "matched_keywords": [],
-        "relevance_score": 62.0,
+        "relevance_score": 62,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -2014,7 +2014,7 @@
         "experience_level": "Senior",
         "snippet": "**Senior Geospatial Software Engineer - Maps & Autonomous Driving Data** ======================================================================== **About the role** We are building the software foundation for our autonomous-driving work, and we are hiring the engineer who will start it. Today we collect street-level imagery and GPS tracks from vehicle cameras, including our own camera units with NVIDIA edge devices on board, and use them to upda…",
         "matched_keywords": [],
-        "relevance_score": 62.0,
+        "relevance_score": 62,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -2040,7 +2040,7 @@
         "experience_level": "Senior",
         "snippet": "",
         "matched_keywords": [],
-        "relevance_score": 62.0,
+        "relevance_score": 62,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -2066,7 +2066,7 @@
         "experience_level": "Senior",
         "snippet": "",
         "matched_keywords": [],
-        "relevance_score": 62.0,
+        "relevance_score": 62,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -2092,7 +2092,7 @@
         "experience_level": "Senior",
         "snippet": "",
         "matched_keywords": [],
-        "relevance_score": 62.0,
+        "relevance_score": 62,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -2118,7 +2118,7 @@
         "experience_level": "Senior",
         "snippet": "",
         "matched_keywords": [],
-        "relevance_score": 62.0,
+        "relevance_score": 62,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -2144,7 +2144,7 @@
         "experience_level": "Unspecified",
         "snippet": "",
         "matched_keywords": [],
-        "relevance_score": 62.0,
+        "relevance_score": 62,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -2170,7 +2170,7 @@
         "experience_level": "Unspecified",
         "snippet": "",
         "matched_keywords": [],
-        "relevance_score": 62.0,
+        "relevance_score": 62,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -2198,7 +2198,7 @@
         "matched_keywords": [
           "Java"
         ],
-        "relevance_score": 62.0,
+        "relevance_score": 62,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -2224,7 +2224,7 @@
         "experience_level": "Senior",
         "snippet": "**Job Summary** --------------- The Tools & Automation Engineer plays a crucial role in enhancing operational efficiency through the development and maintenance of automation tools. This position focuses on asset management and ITIL processes, ensuring that all solutions align with organizational standards for quality and cost. The engineer will work collaboratively to deliver high-quality code and support existing projects while responding to c…",
         "matched_keywords": [],
-        "relevance_score": 61.0,
+        "relevance_score": 61,
         "relevance_status": "unrated",
         "feedback_updated_at": null
       },
@@ -2254,7 +2254,7 @@
           "CI/CD",
           "JWT"
         ],
-        "relevance_score": 61.0,
+        "relevance_score": 61,
         "relevance_status": "unrated",
         "feedback_updated_at": null
       },
@@ -2278,7 +2278,7 @@
         "experience_level": "Unspecified",
         "snippet": "",
         "matched_keywords": [],
-        "relevance_score": 61.0,
+        "relevance_score": 61,
         "relevance_status": "unrated",
         "feedback_updated_at": null
       },
@@ -2302,7 +2302,7 @@
         "experience_level": "Unspecified",
         "snippet": "",
         "matched_keywords": [],
-        "relevance_score": 61.0,
+        "relevance_score": 61,
         "relevance_status": "unrated",
         "feedback_updated_at": null
       },
@@ -2326,7 +2326,7 @@
         "experience_level": "Unspecified",
         "snippet": "",
         "matched_keywords": [],
-        "relevance_score": 61.0,
+        "relevance_score": 61,
         "relevance_status": "unrated",
         "feedback_updated_at": null
       },
@@ -2350,7 +2350,7 @@
         "experience_level": "Unspecified",
         "snippet": "",
         "matched_keywords": [],
-        "relevance_score": 61.0,
+        "relevance_score": 61,
         "relevance_status": "unrated",
         "feedback_updated_at": null
       },
@@ -2376,7 +2376,7 @@
         "matched_keywords": [
           "Java"
         ],
-        "relevance_score": 56.0,
+        "relevance_score": 56,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -2404,7 +2404,7 @@
         "matched_keywords": [
           "Java"
         ],
-        "relevance_score": 56.0,
+        "relevance_score": 56,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -2432,7 +2432,7 @@
         "matched_keywords": [
           "Java"
         ],
-        "relevance_score": 56.0,
+        "relevance_score": 56,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -2460,7 +2460,7 @@
         "matched_keywords": [
           "Senior Full Stack Engineer"
         ],
-        "relevance_score": 56.0,
+        "relevance_score": 56,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -2488,7 +2488,7 @@
         "matched_keywords": [
           "Senior Backend Engineer"
         ],
-        "relevance_score": 56.0,
+        "relevance_score": 56,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -2516,7 +2516,7 @@
         "matched_keywords": [
           "Java"
         ],
-        "relevance_score": 55.0,
+        "relevance_score": 55,
         "relevance_status": "unrated",
         "feedback_updated_at": null
       },
@@ -2542,7 +2542,7 @@
         "matched_keywords": [
           "Senior Backend Engineer"
         ],
-        "relevance_score": 50.0,
+        "relevance_score": 50,
         "relevance_status": "unrated",
         "feedback_updated_at": null
       },
@@ -2568,7 +2568,7 @@
         "matched_keywords": [
           "Senior Backend Engineer"
         ],
-        "relevance_score": 50.0,
+        "relevance_score": 50,
         "relevance_status": "unrated",
         "feedback_updated_at": null
       },
@@ -2592,7 +2592,7 @@
         "experience_level": "Senior",
         "snippet": "",
         "matched_keywords": [],
-        "relevance_score": 50.0,
+        "relevance_score": 50,
         "relevance_status": "unrated",
         "feedback_updated_at": null
       },
@@ -2616,7 +2616,7 @@
         "experience_level": "Senior",
         "snippet": "",
         "matched_keywords": [],
-        "relevance_score": 50.0,
+        "relevance_score": 50,
         "relevance_status": "unrated",
         "feedback_updated_at": null
       },
@@ -2640,7 +2640,7 @@
         "experience_level": "Unspecified",
         "snippet": "",
         "matched_keywords": [],
-        "relevance_score": 50.0,
+        "relevance_score": 50,
         "relevance_status": "unrated",
         "feedback_updated_at": null
       },
@@ -2666,7 +2666,7 @@
         "matched_keywords": [
           "Senior Backend Engineer"
         ],
-        "relevance_score": 50.0,
+        "relevance_score": 50,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -2694,7 +2694,7 @@
         "matched_keywords": [
           "Senior Backend Engineer"
         ],
-        "relevance_score": 50.0,
+        "relevance_score": 50,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -2720,7 +2720,7 @@
         "experience_level": "Senior",
         "snippet": "Headquarters: NYC and TLV URL: https://build.a.team/wwrfastrackreferral Imagine choosing your projects, collaborating with the best, and keeping every dollar you earn. At A·Team, we’ve turned this vision into reality for top-tier independent software builders. Since May 2020, A·Teamers have earned over $108 million working on high-impact projects for companies backed by a16z, YC, Insight Partners, Tiger Global, Softbank, General Catalyst, and mo…",
         "matched_keywords": [],
-        "relevance_score": 48.0,
+        "relevance_score": 48,
         "relevance_status": "unrated",
         "feedback_updated_at": null
       },
@@ -2748,7 +2748,7 @@
           "Node.js",
           "Microservices"
         ],
-        "relevance_score": 45.0,
+        "relevance_score": 45,
         "relevance_status": "unrated",
         "feedback_updated_at": null
       },
@@ -2775,7 +2775,7 @@
           "React.js",
           "TypeScript"
         ],
-        "relevance_score": 42.0,
+        "relevance_score": 42,
         "relevance_status": "unrated",
         "feedback_updated_at": null
       },
@@ -2801,7 +2801,7 @@
         "matched_keywords": [
           "AWS"
         ],
-        "relevance_score": 41.0,
+        "relevance_score": 41,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -2827,7 +2827,7 @@
         "experience_level": "Senior",
         "snippet": "**About the Role** We're hiring a Senior .NET Backend Engineer to join a leading bank in the UAE. This is a high-impact, hands-on role in the bank's core technology function. You'll design, build and scale the backend services and database systems behind critical banking operations, where uptime, data integrity and performance can't slip. The role also goes beyond traditional backend development. The bank is investing in AI-driven automation, so…",
         "matched_keywords": [],
-        "relevance_score": 36.0,
+        "relevance_score": 36,
         "relevance_status": "unrated",
         "feedback_updated_at": null
       },
@@ -2851,7 +2851,7 @@
         "experience_level": "Senior",
         "snippet": "",
         "matched_keywords": [],
-        "relevance_score": 36.0,
+        "relevance_score": 36,
         "relevance_status": "unrated",
         "feedback_updated_at": null
       },
@@ -2875,7 +2875,7 @@
         "experience_level": "Unspecified",
         "snippet": "",
         "matched_keywords": [],
-        "relevance_score": 36.0,
+        "relevance_score": 36,
         "relevance_status": "unrated",
         "feedback_updated_at": null
       },
@@ -2899,7 +2899,7 @@
         "experience_level": "Unspecified",
         "snippet": "",
         "matched_keywords": [],
-        "relevance_score": 36.0,
+        "relevance_score": 36,
         "relevance_status": "unrated",
         "feedback_updated_at": null
       },
@@ -2923,7 +2923,7 @@
         "experience_level": "Unspecified",
         "snippet": "",
         "matched_keywords": [],
-        "relevance_score": 36.0,
+        "relevance_score": 36,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -2949,7 +2949,7 @@
         "experience_level": "Lead / Staff",
         "snippet": "",
         "matched_keywords": [],
-        "relevance_score": 36.0,
+        "relevance_score": 36,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -2975,7 +2975,7 @@
         "experience_level": "Senior",
         "snippet": "",
         "matched_keywords": [],
-        "relevance_score": 36.0,
+        "relevance_score": 36,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -3001,7 +3001,7 @@
         "experience_level": "Mid-Senior Level",
         "snippet": "Headquarters: Remote, Poland GitLab is the intelligent orchestration platform for DevSecOps. GitLab enables organizations to increase developer productivity, improve operational efficiency, reduce security and compliance risk, and accelerate digital transformation. More than 50 million registered users and more than 50% of the Fortune 100* trust GitLab to ship better, more secure software faster. The same principles built into our products are r…",
         "matched_keywords": [],
-        "relevance_score": 34.0,
+        "relevance_score": 34,
         "relevance_status": "unrated",
         "feedback_updated_at": null
       },
@@ -3027,7 +3027,7 @@
         "matched_keywords": [
           "AWS"
         ],
-        "relevance_score": 30.0,
+        "relevance_score": 30,
         "relevance_status": "unrated",
         "feedback_updated_at": null
       },
@@ -3053,7 +3053,7 @@
         "matched_keywords": [
           "AWS"
         ],
-        "relevance_score": 30.0,
+        "relevance_score": 30,
         "relevance_status": "unrated",
         "feedback_updated_at": null
       },
@@ -3079,7 +3079,7 @@
         "matched_keywords": [
           "AWS"
         ],
-        "relevance_score": 30.0,
+        "relevance_score": 30,
         "relevance_status": "unrated",
         "feedback_updated_at": null
       },
@@ -3105,7 +3105,7 @@
         "matched_keywords": [
           "AWS"
         ],
-        "relevance_score": 30.0,
+        "relevance_score": 30,
         "relevance_status": "unrated",
         "feedback_updated_at": null
       },
@@ -3131,7 +3131,7 @@
         "matched_keywords": [
           "Node.js"
         ],
-        "relevance_score": 30.0,
+        "relevance_score": 30,
         "relevance_status": "unrated",
         "feedback_updated_at": null
       },
@@ -3158,7 +3158,7 @@
           "TypeScript",
           "Node.js"
         ],
-        "relevance_score": 28.0,
+        "relevance_score": 28,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -3187,7 +3187,7 @@
           "React.js",
           "Node.js"
         ],
-        "relevance_score": 28.0,
+        "relevance_score": 28,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
