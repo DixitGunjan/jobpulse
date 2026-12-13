@@ -59,7 +59,7 @@ This token lets the web UI commit updates to `data/*.json` and trigger the **Syn
 6. Click **Generate token** and copy the `github_pat_...` token.
 
 ### 5. Generate a Free Gemini API Key
-Used only client-side in your browser when you drop a `.pdf` or `.docx` resume to extract roles, skills, seniority, and LinkedIn post queries via `gemini-2.5-flash`.
+Used only client-side in your browser when you drop a `.pdf` or `.docx` resume to extract roles, skills, seniority, and LinkedIn post queries (automatically discovers available Gemini models and falls back from high to low capability down to `gemini-3.5-flash-lite`).
 
 1. Visit [Google AI Studio](https://aistudio.google.com/apikey).
 2. Sign in and click **Create API key**.

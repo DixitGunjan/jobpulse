@@ -708,7 +708,82 @@
     return deduped.length > 0 ? deduped : ["Mid-Senior Level", "Senior"];
   }
 
-  async function analyzeResumeWithGemini(resumeText) {
+  const GEMINI_FALLBACK_MODELS = [
+    // Ordered High -> Low capability
+    "gemini-3.8-pro",
+    "gemini-3.5-pro",
+    "gemini-3-pro-preview",
+    "gemini-3.8-flash",
+    "gemini-3.6-flash",
+    "gemini-3.5-flash",
+    "gemini-3.5-flash-lite",
+    "gemini-3-flash-preview",
+    "gemini-2.5-pro",
+    "gemini-2.5-flash",
+    "gemini-2.5-flash-lite",
+  ];
+
+  function scoreGeminiModelTier(modelId) {
+    const id = String(modelId || "").toLowerCase();
+    // Parse version number (e.g. 3.8, 3.6, 3.5, 3, 2.5)
+    const verMatch = id.match(/gemini-(\d+(?:\.\d+)?)/);
+    const version = verMatch ? parseFloat(verMatch[1]) : 1.0;
+
+    // Tier score: ultra/pro > flash > flash-lite
+    let tier = 20;
+    if (id.includes("ultra")) tier = 45;
+    else if (id.includes("pro")) tier = 40;
+    else if (id.includes("flash-lite") || id.includes("lite")) tier = 10;
+    else if (id.includes("flash")) tier = 25;
+
+    // Slight preference for stable over preview/exp within the same version & tier
+    const stability = id.includes("exp") ? -2 : id.includes("preview") ? -1 : 1;
+    // Higher capability tier first, then newer version, then stability
+    return version * 100 + tier + stability;
+  }
+
+  async function resolveGeminiModelPriorityList(apiKey) {
+    const discovered = [];
+    try {
+      const resp = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models?pageSize=100&key=${encodeURIComponent(apiKey)}`,
+        { cache: "no-store" }
+      );
+      if (resp.ok) {
+        const data = await resp.json();
+        const models = Array.isArray(data.models) ? data.models : [];
+        const excludedRe = /(embedding|imagen|veo|tts|audio|live|robotics|computer-use|aqa|vision|bisociat|learnlm|nano|image-generation|image-preview|-image\b)/i;
+
+        for (const m of models) {
+          const methods = Array.isArray(m.supportedGenerationMethods) ? m.supportedGenerationMethods : [];
+          if (!methods.includes("generateContent")) continue;
+          const shortId = String(m.name || "").replace(/^models\//, "").trim();
+          if (!shortId.toLowerCase().startsWith("gemini-")) continue;
+          if (excludedRe.test(shortId)) continue;
+          discovered.push(shortId);
+        }
+
+        discovered.sort((a, b) => scoreGeminiModelTier(b) - scoreGeminiModelTier(a));
+      }
+    } catch (err) {
+      console.warn("Gemini model discovery skipped; using curated fallback chain:", err);
+    }
+
+    // Prefer dynamically discovered high->low models, followed by curated fallback list
+    return uniqueList([...discovered, ...GEMINI_FALLBACK_MODELS]);
+  }
+
+  function isFatalApiKeyError(status, message) {
+    const msg = String(message || "").toLowerCase();
+    return (
+      status === 401 ||
+      msg.includes("api key not valid") ||
+      msg.includes("api_key_invalid") ||
+      msg.includes("invalid api key")
+    );
+  }
+
+  async function analyzeResumeWithGemini(resumeText, onStatusUpdate = null) {
     const apiKey = state.auth.geminiKey;
     if (!apiKey) {
       throw new Error("Gemini API Key is not set. Add your free Gemini API key in Settings first.");
@@ -730,37 +805,74 @@ Return ONLY a valid JSON object matching this exact schema:
 RESUME TEXT:
 ${truncated}`;
 
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
-    const resp = await fetch(endpoint, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: {
-          responseMimeType: "application/json",
-          temperature: 0.2,
-        },
-      }),
-    });
+    if (onStatusUpdate) onStatusUpdate("Checking available Gemini models (high → low)…");
+    const candidateModels = await resolveGeminiModelPriorityList(apiKey);
+    const attemptedErrors = [];
 
-    if (!resp.ok) {
-      const errData = await resp.json().catch(() => ({}));
-      throw new Error(errData.error?.message || `Gemini API returned ${resp.status}`);
+    for (let i = 0; i < candidateModels.length; i++) {
+      const modelId = candidateModels[i];
+      if (onStatusUpdate) {
+        const suffix = i > 0 ? ` (fallback ${i + 1}/${candidateModels.length})` : "";
+        onStatusUpdate(`Analyzing resume with ${modelId}${suffix}…`);
+      }
+
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      let resp;
+      try {
+        resp = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: {
+              responseMimeType: "application/json",
+              temperature: 0.2,
+            },
+          }),
+        });
+      } catch (netErr) {
+        attemptedErrors.push(`${modelId}: ${netErr.message}`);
+        continue;
+      }
+
+      if (!resp.ok) {
+        const errData = await resp.json().catch(() => ({}));
+        const errMsg = errData.error?.message || `HTTP ${resp.status}`;
+        if (isFatalApiKeyError(resp.status, errMsg)) {
+          throw new Error(`Invalid Gemini API Key: ${errMsg}`);
+        }
+        console.warn(`Gemini model ${modelId} failed (${resp.status}): ${errMsg}. Trying next fallback...`);
+        attemptedErrors.push(`${modelId} (${resp.status})`);
+        continue;
+      }
+
+      try {
+        const payload = await resp.json();
+        const parts = payload.candidates?.[0]?.content?.parts || [];
+        // Skip internal thought parts on Gemini 3+ thinking models
+        const answerPart = parts.find((p) => p && typeof p.text === "string" && !p.thought);
+        const rawText = answerPart?.text || parts.map((p) => p?.text || "").join("");
+        const cleanedJson = rawText.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
+        const parsed = JSON.parse(cleanedJson);
+
+        return {
+          model_used: modelId,
+          summary: String(parsed.candidate_summary || "").trim(),
+          target_roles: uniqueList(parsed.target_roles || []),
+          core_keywords: uniqueList(parsed.core_keywords || []),
+          experience_levels: normalizeExtractedExperienceLevels(parsed.experience_level || parsed.experience_levels || []),
+          locations: uniqueList(parsed.suggested_locations || ["Remote"]),
+          linkedin_post_queries: uniqueList(parsed.linkedin_post_queries || []),
+        };
+      } catch (parseErr) {
+        console.warn(`Gemini model ${modelId} returned unparseable output: ${parseErr.message}. Trying next fallback...`);
+        attemptedErrors.push(`${modelId} (invalid JSON)`);
+      }
     }
 
-    const payload = await resp.json();
-    const rawText = payload.candidates?.[0]?.content?.parts?.[0]?.text || "";
-    const cleanedJson = rawText.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
-    const parsed = JSON.parse(cleanedJson);
-
-    return {
-      summary: String(parsed.candidate_summary || "").trim(),
-      target_roles: uniqueList(parsed.target_roles || []),
-      core_keywords: uniqueList(parsed.core_keywords || []),
-      experience_levels: normalizeExtractedExperienceLevels(parsed.experience_level || parsed.experience_levels || []),
-      locations: uniqueList(parsed.suggested_locations || ["Remote"]),
-      linkedin_post_queries: uniqueList(parsed.linkedin_post_queries || []),
-    };
+    throw new Error(
+      `All Gemini models failed (${attemptedErrors.slice(0, 5).join(", ")}${attemptedErrors.length > 5 ? ", …" : ""}). Check your Gemini API quota or key in Google AI Studio.`
+    );
   }
 
   async function handleResumeFileSelected(file) {
@@ -794,8 +906,7 @@ ${truncated}`;
         $("new-profile-name").value = cleanName || "Candidate Profile";
       }
 
-      setStatus("Analyzing resume with Gemini 2.5 Flash…", "loading");
-      const extracted = await analyzeResumeWithGemini(text);
+      const extracted = await analyzeResumeWithGemini(text, (msg) => setStatus(msg, "loading"));
 
       state.parsedResumeSummary = extracted.summary;
       $("new-profile-roles").value = extracted.target_roles.join(", ");
@@ -810,7 +921,7 @@ ${truncated}`;
       $("new-profile-li-queries").value = extracted.linkedin_post_queries.join("\n");
 
       setStatus(
-        `Extracted ${extracted.target_roles.length} roles, ${extracted.core_keywords.length} keywords, and ${extracted.linkedin_post_queries.length} LinkedIn post queries! Review below and save.`,
+        `Extracted via ${extracted.model_used}: ${extracted.target_roles.length} roles, ${extracted.core_keywords.length} keywords, and ${extracted.linkedin_post_queries.length} LinkedIn queries! Review below and save.`,
         "success"
       );
     } catch (err) {

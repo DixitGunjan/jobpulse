@@ -195,7 +195,7 @@
         <div class="p-4 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1">
           <span class="text-xs font-bold uppercase tracking-wider text-brand-600">Step 2</span>
           <h3 class="text-sm font-semibold text-slate-900">Drop Resume to Create Profile</h3>
-          <p class="text-xs text-slate-600">Upload a .pdf or .docx resume. Gemini 2.5 Flash extracts roles, keywords, seniority &amp; LinkedIn dorks.</p>
+          <p class="text-xs text-slate-600">Upload a .pdf or .docx resume. Gemini automatically extracts roles, keywords, seniority &amp; LinkedIn dorks (with high-to-low model fallback).</p>
           <button type="button" data-action="open-create-profile" class="mt-2 inline-flex text-xs font-semibold text-brand-600 hover:text-brand-700">Create First Profile →</button>
         </div>
         <div class="p-4 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1">
@@ -518,7 +518,7 @@
         </div>
 
         <div class="space-y-1">
-          <label for="settings-gemini" class="block text-xs font-semibold text-slate-700">Gemini API Key (Free Tier — gemini-2.5-flash)</label>
+          <label for="settings-gemini" class="block text-xs font-semibold text-slate-700">Gemini API Key (Free Tier — Auto High → Low Fallback)</label>
           <div class="relative">
             <input
               id="settings-gemini"
@@ -555,7 +555,7 @@
       <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
         <div>
           <h3 id="modal-profile-title" class="text-base font-bold text-slate-900">Drop Resume to Create Profile</h3>
-          <p class="text-xs text-slate-500">Parsed locally in your browser via pdf.js / mammoth.js &amp; analyzed with Gemini 2.5 Flash.</p>
+          <p class="text-xs text-slate-500">Parsed locally in your browser via pdf.js / mammoth.js &amp; analyzed with Gemini (auto high → low fallback).</p>
         </div>
         <button type="button" data-close-modal="modal-profile" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
@@ -587,7 +587,7 @@
               </svg>
             </div>
             <p class="text-sm font-semibold text-slate-800">Drop a <code>.pdf</code> or <code>.docx</code> resume here, or click to browse</p>
-            <p class="text-xs text-slate-500">Gemini 2.5 Flash automatically extracts target roles, core skills, experience levels, and LinkedIn post queries.</p>
+            <p class="text-xs text-slate-500">Gemini automatically extracts target roles, core skills, experience levels, and LinkedIn post queries using the best available model for your key.</p>
           </div>
         </div>
 
