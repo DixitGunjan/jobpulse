@@ -1755,8 +1755,74 @@ ${truncated}`;
   }
 
   function renderOnboardingVisibility() {
-    const hasProfiles = state.profilesDoc.profiles.length > 0;
-    $("empty-onboarding-section").classList.toggle("hidden", hasProfiles);
+    const step1Badge = $("step1-status-badge");
+    if (step1Badge) {
+      if (hasGitHubWriteAuth()) {
+        step1Badge.textContent = "✓ Connected";
+        step1Badge.className = "text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800";
+      } else {
+        step1Badge.textContent = "Setup needed";
+        step1Badge.className = "text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800";
+      }
+    }
+
+    // Render clickable profile cards right under tabs when on All Profiles view
+    const cardsContainer = $("profile-overview-cards");
+    if (!cardsContainer) return;
+    const profiles = state.profilesDoc.profiles || [];
+    if (state.activeProfileId !== "all" || profiles.length === 0) {
+      cardsContainer.classList.add("hidden");
+      cardsContainer.innerHTML = "";
+      return;
+    }
+
+    const allJobs = getAllJobsFlat();
+    cardsContainer.classList.remove("hidden");
+    cardsContainer.innerHTML =
+      profiles
+        .map((p) => {
+          const pJobs = allJobs.filter((j) => j.profile_id === p.id);
+          const activeCnt = pJobs.filter((j) => j.relevance_status !== "not_relevant").length;
+          const appliedCnt = pJobs.filter((j) => Boolean(j.applied)).length;
+          const perm = getProfileEditPermission(p);
+          const locs = (p.locations || []).slice(0, 3).join(", ");
+          const rolePreview = (p.target_roles || []).slice(0, 2).join(" · ");
+          const ownerTag =
+            perm.reason === "owner"
+              ? `<span class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-semibold">Owner ✓</span>`
+              : perm.reason === "unclaimed"
+              ? `<span class="text-[10px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-semibold">Unclaimed</span>`
+              : `<span class="text-[10px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-semibold">Read-Only</span>`;
+
+          return `
+          <button
+            type="button"
+            data-select-profile="${escapeHtml(p.id)}"
+            class="text-left p-3.5 rounded-xl border border-slate-200 hover:border-brand-400 hover:bg-brand-50/30 transition space-y-1.5 group"
+          >
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-sm font-bold text-slate-900 group-hover:text-brand-700 truncate">${escapeHtml(p.name)}</span>
+              ${ownerTag}
+            </div>
+            <p class="text-xs text-slate-600 truncate">${escapeHtml(rolePreview || "No roles configured")}</p>
+            <p class="text-[11px] text-slate-400 truncate">${escapeHtml(locs || "Worldwide Remote")}</p>
+            <div class="flex items-center justify-between pt-1 text-[11px] font-semibold">
+              <span class="text-slate-700">${activeCnt} active · <span class="text-brand-700">${appliedCnt} applied</span></span>
+              <span class="text-brand-600 group-hover:translate-x-0.5 transition-transform">Open →</span>
+            </div>
+          </button>`;
+        })
+        .join("") +
+      `
+      <button
+        type="button"
+        data-action="open-create-profile"
+        class="text-left p-3.5 rounded-xl border-2 border-dashed border-slate-200 hover:border-brand-400 hover:bg-slate-50 transition flex flex-col items-center justify-center text-center gap-1 min-h-[108px]"
+      >
+        <span class="text-lg font-bold text-brand-600 leading-none">+</span>
+        <span class="text-xs font-semibold text-slate-700">Add Another Profile</span>
+        <span class="text-[11px] text-slate-400">Drop .pdf or .docx resume</span>
+      </button>`;
   }
 
   function renderProfileTabs() {
@@ -2629,6 +2695,13 @@ ${truncated}`;
     $("btn-sync-now").addEventListener("click", triggerSyncNow);
     $("btn-dismiss-sync-banner").addEventListener("click", () => $("sync-progress-banner").classList.add("hidden"));
     $("btn-open-create-profile").addEventListener("click", () => openCreateProfileModal(null));
+    $("btn-toggle-guide")?.addEventListener("click", () => {
+      const body = $("onboarding-steps-body");
+      const btn = $("btn-toggle-guide");
+      if (!body || !btn) return;
+      const isHidden = body.classList.toggle("hidden");
+      btn.textContent = isHidden ? "Show Steps" : "Hide Steps";
+    });
 
     // Settings form
     $("form-settings").addEventListener("submit", handleSaveSettings);
