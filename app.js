@@ -24,6 +24,8 @@
     { value: "unrated", label: "Unrated" },
     { value: "relevant", label: "👍 Relevant" },
     { value: "not_relevant", label: "👎 Not Relevant" },
+    { value: "applied", label: "✓ Applied" },
+    { value: "not_applied", label: "Not Applied" },
   ];
 
   const EXPERIENCE_LEVELS = [
@@ -78,6 +80,11 @@
       statuses: [],     // Multi-select array (empty = All Statuses)
       locationSearch: "",
       hideNotRelevant: false,
+      hideApplied: false,
+    },
+    pagination: {
+      pageSize: 20,     // 20, 30, 50, or "all"
+      currentPage: 1,
     },
     openDropdown: null,
     savingJobIds: new Set(),
@@ -1300,6 +1307,82 @@ ${truncated}`;
     }
   }
 
+  async function handleJobAppliedToggle(jobId, dateKey, isChecked) {
+    if (!hasGitHubWriteAuth()) {
+      showToast("Connect your GitHub Repo & PAT in Settings to save Applied status to GitHub.", "warning");
+      renderJobFeed();
+      openModal("modal-settings");
+      return;
+    }
+
+    const dayJobs = state.jobsDoc.jobs_by_date[dateKey] || [];
+    const job = dayJobs.find((j) => j.id === jobId);
+    if (!job) return;
+
+    const profileObj = state.profilesDoc.profiles.find((p) => p.id === job.profile_id);
+    if (profileObj) {
+      const perm = getProfileEditPermission(profileObj);
+      if (!perm.canEdit) {
+        showToast(
+          perm.reason === "unclaimed"
+            ? `Claim ownership of "${profileObj.name}" first to track Applied jobs.`
+            : `Only the owner of "${profileObj.name}" can mark jobs as Applied.`,
+          "warning",
+          4200
+        );
+        renderJobFeed();
+        return;
+      }
+    }
+
+    const prevApplied = Boolean(job.applied);
+    const prevAppliedAt = job.applied_at || null;
+    const nextApplied = Boolean(isChecked);
+    const nextAppliedAt = nextApplied ? nowIso() : null;
+
+    // Optimistic UI update
+    job.applied = nextApplied;
+    job.applied_at = nextAppliedAt;
+    state.savingJobIds.add(jobId);
+    renderFilterDropdowns();
+    renderJobFeed();
+
+    try {
+      const commitLabel = nextApplied
+        ? `applied: mark applied (${job.title.slice(0, 40)}) [skip ci]`
+        : `applied: unmark applied (${job.title.slice(0, 40)}) [skip ci]`;
+
+      const updatedJobsDoc = await enqueueGitHubJsonMutation(
+        JOBS_PATH,
+        commitLabel,
+        state.jobsDoc,
+        (remoteJobsDoc) => {
+          const list = remoteJobsDoc.jobs_by_date?.[dateKey] || [];
+          const target = list.find((item) => item.id === jobId);
+          if (target) {
+            target.applied = nextApplied;
+            target.applied_at = nextAppliedAt;
+          }
+          return remoteJobsDoc;
+        }
+      );
+      state.jobsDoc = updatedJobsDoc;
+      showToast(
+        nextApplied ? `Marked "${job.title.slice(0, 42)}" as ✓ Applied in GitHub.` : "Removed Applied mark in GitHub.",
+        nextApplied ? "success" : "info",
+        2800
+      );
+    } catch (err) {
+      job.applied = prevApplied;
+      job.applied_at = prevAppliedAt;
+      showToast(`Failed to save Applied status: ${err.message}`, "error", 5000);
+    } finally {
+      state.savingJobIds.delete(jobId);
+      renderFilterDropdowns();
+      renderJobFeed();
+    }
+  }
+
   // ---------------------------------------------------------------------------
   // Profile CRUD & Customizer Management
   // ---------------------------------------------------------------------------
@@ -1625,10 +1708,19 @@ ${truncated}`;
       if (!matchedLoc) return false;
     }
     const status = job.relevance_status || "unrated";
-    if (state.filters.statuses.length > 0 && !state.filters.statuses.includes(status)) {
-      return false;
+    const isApplied = Boolean(job.applied);
+    if (state.filters.statuses.length > 0) {
+      const matchedStatus = state.filters.statuses.some((sel) => {
+        if (sel === "applied") return isApplied;
+        if (sel === "not_applied") return !isApplied;
+        return status === sel;
+      });
+      if (!matchedStatus) return false;
     }
     if (state.filters.hideNotRelevant && status === "not_relevant") {
+      return false;
+    }
+    if (state.filters.hideApplied && isApplied) {
       return false;
     }
     if (state.filters.search) {
@@ -1984,11 +2076,13 @@ ${truncated}`;
     $("ms-btn-location").classList.toggle("border-brand-500", state.filters.locations.length > 0);
     $("ms-btn-location").classList.toggle("bg-brand-50/40", state.filters.locations.length > 0);
 
-    // 3. Relevance Status Multi-Select
-    const statusCounts = { unrated: 0, relevant: 0, not_relevant: 0 };
+    // 3. Relevance & Application Status Multi-Select
+    const statusCounts = { unrated: 0, relevant: 0, not_relevant: 0, applied: 0, not_applied: 0 };
     for (const j of scopedJobs) {
       const s = j.relevance_status || "unrated";
       statusCounts[s] = (statusCounts[s] || 0) + 1;
+      if (j.applied) statusCounts.applied += 1;
+      else statusCounts.not_applied += 1;
     }
     renderMultiSelectMenu(
       "status",
@@ -2010,7 +2104,8 @@ ${truncated}`;
       state.filters.sources.length > 0 ||
       state.filters.locations.length > 0 ||
       state.filters.statuses.length > 0 ||
-      state.filters.hideNotRelevant;
+      state.filters.hideNotRelevant ||
+      state.filters.hideApplied;
     $("btn-clear-filters").classList.toggle("hidden", !hasFilter);
   }
 
@@ -2050,14 +2145,17 @@ ${truncated}`;
     }
   }
 
-  function renderJobCard(job, dateKey) {
+  function renderJobCard(job, dateKey, rowIndex = null) {
     const status = job.relevance_status || "unrated";
     const isRelevant = status === "relevant";
     const isNotRelevant = status === "not_relevant";
+    const isApplied = Boolean(job.applied);
     const isSaving = state.savingJobIds.has(job.id);
     const isExpanded = state.expandedSnippets.has(job.id);
 
-    const cardClasses = isRelevant
+    const cardClasses = isApplied
+      ? "bg-brand-50/35 border-brand-300 ring-1 ring-brand-200/60"
+      : isRelevant
       ? "bg-emerald-50/40 border-emerald-300 ring-1 ring-emerald-200/70"
       : isNotRelevant
       ? "bg-slate-50/80 border-slate-200 opacity-55 hover:opacity-85"
@@ -2073,6 +2171,7 @@ ${truncated}`;
     const displayedSnippet = needsToggle && !isExpanded ? snippetText.slice(0, 220).trimEnd() + "…" : snippetText;
 
     const matchedKws = Array.isArray(job.matched_keywords) ? job.matched_keywords : [];
+    const appliedDateStr = job.applied_at ? String(job.applied_at).slice(0, 10) : "";
 
     return `
     <article class="rounded-2xl border p-4 sm:p-5 transition ${cardClasses}" data-job-id="${escapeHtml(job.id)}">
@@ -2081,9 +2180,19 @@ ${truncated}`;
         <div class="min-w-0 flex-1 space-y-2">
           <!-- Badges Row -->
           <div class="flex flex-wrap items-center gap-1.5">
+            ${
+              rowIndex !== null
+                ? `<span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold bg-slate-900/5 text-slate-500 tabular-nums">#${rowIndex}</span>`
+                : ""
+            }
             <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${getSourceBadgeClasses(job.source)}">
               ${escapeHtml(sourceLabel)}
             </span>
+            ${
+              isApplied
+                ? `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-brand-600 text-white" title="${appliedDateStr ? `Applied on ${escapeHtml(appliedDateStr)}` : "Applied"}">✓ Applied${appliedDateStr ? ` · ${escapeHtml(appliedDateStr)}` : ""}</span>`
+                : ""
+            }
             ${
               state.activeProfileId === "all"
                 ? `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-700 border border-slate-200">${escapeHtml(getProfileNameById(job.profile_id))}</span>`
@@ -2198,18 +2307,108 @@ ${truncated}`;
             </button>
           </div>
 
-          <a
-            href="${escapeHtml(safeHref(job.url))}"
-            target="_blank"
-            rel="noopener noreferrer"
-            class="inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold text-brand-700 bg-brand-50 hover:bg-brand-100 transition"
-          >
-            <span>Open Listing</span>
-            <span>↗</span>
-          </a>
+          <div class="flex items-center gap-2">
+            <label
+              class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer select-none transition ${
+                isApplied
+                  ? "bg-brand-600 text-white border-brand-600 shadow-xs"
+                  : "bg-white text-slate-700 border-slate-200 hover:border-brand-300 hover:bg-brand-50 hover:text-brand-800"
+              } ${isSaving ? "opacity-50 pointer-events-none" : ""}"
+              title="Tick once you have applied to this job"
+            >
+              <input
+                type="checkbox"
+                data-applied-checkbox="${escapeHtml(job.id)}"
+                data-date-key="${escapeHtml(dateKey)}"
+                ${isApplied ? "checked" : ""}
+                ${isSaving ? "disabled" : ""}
+                class="rounded border-slate-300 text-brand-600 focus:ring-brand-500"
+              />
+              <span>Applied</span>
+            </label>
+
+            <a
+              href="${escapeHtml(safeHref(job.url))}"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold text-brand-700 bg-brand-50 hover:bg-brand-100 transition"
+            >
+              <span>Open Listing</span>
+              <span>↗</span>
+            </a>
+          </div>
         </div>
       </div>
     </article>`;
+  }
+
+  function buildPageNumbers(current, total) {
+    if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
+    const pages = new Set([1, total, current, current - 1, current + 1]);
+    const sorted = Array.from(pages).filter((p) => p >= 1 && p <= total).sort((a, b) => a - b);
+    const result = [];
+    for (let i = 0; i < sorted.length; i++) {
+      if (i > 0 && sorted[i] - sorted[i - 1] > 1) result.push("…");
+      result.push(sorted[i]);
+    }
+    return result;
+  }
+
+  function renderPaginationBars(totalFiltered, startIdx, endIdx, totalPages, currentPage) {
+    const topEl = $("pagination-top");
+    const bottomEl = $("pagination-bottom");
+    if (!topEl || !bottomEl) return;
+
+    if (totalFiltered === 0 || state.pagination.pageSize === "all" || totalPages <= 1) {
+      topEl.classList.add("hidden");
+      bottomEl.classList.add("hidden");
+      topEl.innerHTML = "";
+      bottomEl.innerHTML = "";
+      return;
+    }
+
+    const pageItems = buildPageNumbers(currentPage, totalPages);
+    const barHtml = `
+      <nav aria-label="Job Feed Pagination" class="bg-white rounded-xl border border-slate-200 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+        <span class="text-slate-600">
+          Showing <strong class="text-slate-900">${startIdx + 1}–${endIdx}</strong> of <strong class="text-slate-900">${totalFiltered}</strong> matching jobs
+          <span class="text-slate-400">• Page ${currentPage} of ${totalPages}</span>
+        </span>
+        <div class="flex items-center gap-1 flex-wrap">
+          <button
+            type="button"
+            data-page-num="${currentPage - 1}"
+            ${currentPage <= 1 ? "disabled" : ""}
+            class="px-2.5 py-1 rounded-lg border border-slate-200 font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition"
+          >← Prev</button>
+          ${pageItems
+            .map((p) =>
+              p === "…"
+                ? `<span class="px-1.5 text-slate-400">…</span>`
+                : `<button
+                    type="button"
+                    data-page-num="${p}"
+                    class="min-w-[28px] px-2 py-1 rounded-lg border font-semibold transition ${
+                      p === currentPage
+                        ? "bg-brand-600 text-white border-brand-600 shadow-xs"
+                        : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+                    }"
+                  >${p}</button>`
+            )
+            .join("")}
+          <button
+            type="button"
+            data-page-num="${currentPage + 1}"
+            ${currentPage >= totalPages ? "disabled" : ""}
+            class="px-2.5 py-1 rounded-lg border border-slate-200 font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition"
+          >Next →</button>
+        </div>
+      </nav>`;
+
+    topEl.innerHTML = barHtml;
+    bottomEl.innerHTML = barHtml;
+    topEl.classList.remove("hidden");
+    bottomEl.classList.remove("hidden");
   }
 
   function renderJobFeed() {
@@ -2222,18 +2421,17 @@ ${truncated}`;
     const statUnrated = profileScopedJobs.filter((j) => (j.relevance_status || "unrated") === "unrated").length;
     const statRelevant = profileScopedJobs.filter((j) => j.relevance_status === "relevant").length;
     const statNotRelevant = profileScopedJobs.filter((j) => j.relevance_status === "not_relevant").length;
+    const statApplied = profileScopedJobs.filter((j) => Boolean(j.applied)).length;
 
     const sortedDateKeys = Object.keys(state.jobsDoc.jobs_by_date || {}).sort((a, b) => b.localeCompare(a));
 
-    let totalShown = 0;
-    const dateSectionsHtml = [];
-
+    // Build flat ordered list (strictly grouped by date descending, sorted within each date)
+    const orderedEntries = [];
     for (const dateKey of sortedDateKeys) {
       const rawDayJobs = state.jobsDoc.jobs_by_date[dateKey] || [];
       const filteredDayJobs = rawDayJobs.filter(jobMatchesFilters);
       if (filteredDayJobs.length === 0) continue;
 
-      // Sort within each date: Relevant first -> Unrated -> Not Relevant; then by relevance_score descending
       filteredDayJobs.sort((a, b) => {
         const rank = (s) => (s === "relevant" ? 2 : s === "not_relevant" ? 0 : 1);
         const rDiff = rank(b.relevance_status || "unrated") - rank(a.relevance_status || "unrated");
@@ -2241,9 +2439,31 @@ ${truncated}`;
         return Number(b.relevance_score || 0) - Number(a.relevance_score || 0);
       });
 
-      totalShown += filteredDayJobs.length;
-      const { primary, secondary } = formatDateHeading(dateKey);
+      for (const job of filteredDayJobs) {
+        orderedEntries.push({ dateKey, job });
+      }
+    }
 
+    const totalFiltered = orderedEntries.length;
+    const pageSize = state.pagination.pageSize === "all" ? totalFiltered || 1 : Number(state.pagination.pageSize) || 20;
+    const totalPages = Math.max(1, Math.ceil(totalFiltered / pageSize));
+    if (state.pagination.currentPage > totalPages) state.pagination.currentPage = totalPages;
+    if (state.pagination.currentPage < 1) state.pagination.currentPage = 1;
+
+    const startIdx = state.pagination.pageSize === "all" ? 0 : (state.pagination.currentPage - 1) * pageSize;
+    const endIdx = state.pagination.pageSize === "all" ? totalFiltered : Math.min(totalFiltered, startIdx + pageSize);
+    const pageSlice = orderedEntries.slice(startIdx, endIdx);
+
+    // Re-group current page slice by dateKey while preserving global index (#1, #2, ...)
+    const groupedPage = new Map();
+    pageSlice.forEach((entry, localOffset) => {
+      if (!groupedPage.has(entry.dateKey)) groupedPage.set(entry.dateKey, []);
+      groupedPage.get(entry.dateKey).push({ job: entry.job, rowIndex: startIdx + localOffset + 1 });
+    });
+
+    const dateSectionsHtml = [];
+    for (const [dateKey, items] of groupedPage.entries()) {
+      const { primary, secondary } = formatDateHeading(dateKey);
       dateSectionsHtml.push(`
       <div class="space-y-3" data-date-group="${escapeHtml(dateKey)}">
         <div class="sticky top-16 z-10 bg-slate-50/95 backdrop-blur py-2 flex items-center justify-between border-b border-slate-200">
@@ -2252,19 +2472,27 @@ ${truncated}`;
             ${secondary ? `<span class="text-xs font-medium text-slate-500">${escapeHtml(secondary)}</span>` : ""}
           </div>
           <span class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-slate-200/80 text-slate-700">
-            ${filteredDayJobs.length} job${filteredDayJobs.length === 1 ? "" : "s"}
+            ${items.length} on page
           </span>
         </div>
         <div class="space-y-3">
-          ${filteredDayJobs.map((job) => renderJobCard(job, dateKey)).join("")}
+          ${items.map(({ job, rowIndex }) => renderJobCard(job, dateKey, rowIndex)).join("")}
         </div>
       </div>`);
     }
 
-    $("stat-showing").textContent = `${totalShown} of ${profileScopedJobs.length} job${profileScopedJobs.length === 1 ? "" : "s"} shown`;
+    $("stat-showing").textContent =
+      totalFiltered === 0
+        ? `0 of ${profileScopedJobs.length} jobs shown`
+        : state.pagination.pageSize === "all" || totalPages <= 1
+        ? `${totalFiltered} of ${profileScopedJobs.length} job${profileScopedJobs.length === 1 ? "" : "s"} shown`
+        : `${startIdx + 1}–${endIdx} of ${totalFiltered} matching (${profileScopedJobs.length} total)`;
     $("stat-unrated").textContent = String(statUnrated);
     $("stat-relevant").textContent = String(statRelevant);
     $("stat-not-relevant").textContent = String(statNotRelevant);
+    if ($("stat-applied")) $("stat-applied").textContent = String(statApplied);
+
+    renderPaginationBars(totalFiltered, startIdx, endIdx, totalPages, state.pagination.currentPage);
 
     if (dateSectionsHtml.length === 0) {
       const noProfiles = state.profilesDoc.profiles.length === 0;
@@ -2491,6 +2719,7 @@ ${truncated}`;
     // Filter controls (100% read-only safe)
     $("filter-search").addEventListener("input", (e) => {
       state.filters.search = e.target.value.trim();
+      state.pagination.currentPage = 1;
       renderFilterDropdowns();
       renderJobFeed();
     });
@@ -2501,9 +2730,22 @@ ${truncated}`;
       state.filters.locationSearch = e.target.value.trim();
       renderFilterDropdowns();
     });
+    $("toggle-hide-applied").addEventListener("change", (e) => {
+      state.filters.hideApplied = e.target.checked;
+      state.pagination.currentPage = 1;
+      renderFilterDropdowns();
+      renderJobFeed();
+    });
     $("toggle-hide-not-relevant").addEventListener("change", (e) => {
       state.filters.hideNotRelevant = e.target.checked;
+      state.pagination.currentPage = 1;
       renderFilterDropdowns();
+      renderJobFeed();
+    });
+    $("select-page-size").addEventListener("change", (e) => {
+      const val = e.target.value;
+      state.pagination.pageSize = val === "all" ? "all" : Number(val) || 20;
+      state.pagination.currentPage = 1;
       renderJobFeed();
     });
     $("btn-clear-filters").addEventListener("click", () => {
@@ -2514,9 +2756,12 @@ ${truncated}`;
         statuses: [],
         locationSearch: "",
         hideNotRelevant: false,
+        hideApplied: false,
       };
+      state.pagination.currentPage = 1;
       $("filter-search").value = "";
       $("ms-search-location").value = "";
+      $("toggle-hide-applied").checked = false;
       $("toggle-hide-not-relevant").checked = false;
       closeAllMultiSelectDropdowns();
       renderFilterDropdowns();
@@ -2543,6 +2788,16 @@ ${truncated}`;
         return;
       }
 
+      if (target.dataset.pageNum) {
+        const nextPage = Number(target.dataset.pageNum);
+        if (!Number.isNaN(nextPage) && nextPage >= 1) {
+          state.pagination.currentPage = nextPage;
+          renderJobFeed();
+          $("pagination-top")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        }
+        return;
+      }
+
       if (target.dataset.msClear) {
         const k = target.dataset.msClear;
         if (k === "source") state.filters.sources = [];
@@ -2552,6 +2807,7 @@ ${truncated}`;
           if ($("ms-search-location")) $("ms-search-location").value = "";
         }
         if (k === "status") state.filters.statuses = [];
+        state.pagination.currentPage = 1;
         renderFilterDropdowns();
         renderJobFeed();
         return;
@@ -2624,8 +2880,14 @@ ${truncated}`;
       }
     });
 
-    // Delegated checkbox changes for multi-select filters & draft experience levels
+    // Delegated checkbox changes for Applied ticks, multi-select filters & draft experience levels
     document.addEventListener("change", (e) => {
+      const appliedJobId = e.target?.dataset?.appliedCheckbox;
+      if (appliedJobId) {
+        handleJobAppliedToggle(appliedJobId, e.target.dataset.dateKey, e.target.checked);
+        return;
+      }
+
       const msKind = e.target?.dataset?.msOption;
       if (msKind) {
         const val = e.target.value;
@@ -2636,6 +2898,7 @@ ${truncated}`;
           if (e.target.checked) set.add(val);
           else set.delete(val);
           state.filters[key] = Array.from(set);
+          state.pagination.currentPage = 1;
           renderFilterDropdowns();
           renderJobFeed();
         }
@@ -2666,6 +2929,7 @@ ${truncated}`;
       }
     }
     state.activeProfileId = profileId;
+    state.pagination.currentPage = 1;
     syncDraftFromActiveProfile();
     renderAll();
   }

@@ -71,16 +71,97 @@ jobs:
             exit 0
           fi
 
+          # Save our freshly scraped files before pushing in case concurrent UI clicks occurred
+          cp data/jobs.json /tmp/scraped_jobs.json
+          cp data/seen_jobs.json /tmp/scraped_seen_jobs.json
+
           git commit -m "chore(jobs): update daily fetched jobs [skip ci]"
 
-          # Pull any concurrent UI commits (e.g. relevance clicks) before pushing
           for attempt in 1 2 3; do
             if git push; then
               echo "Successfully pushed updated job data."
               exit 0
             fi
-            echo "Push conflict detected (attempt $attempt); rebasing and retrying..."
-            git pull --rebase --strategy-option=ours origin "${GITHUB_REF_NAME}" || true
+            echo "Concurrent UI commit detected (attempt $attempt); performing lossless JSON merge..."
+            git fetch origin "${GITHUB_REF_NAME}"
+            git reset --hard "origin/${GITHUB_REF_NAME}"
+            python - <<'PY'
+          import json, pathlib
+
+          def merge_jobs(remote_doc, local_doc):
+              remote_by_date = remote_doc.get("jobs_by_date") or {}
+              local_by_date = local_doc.get("jobs_by_date") or {}
+              # Index remote user feedback & applied ticks by job id so UI updates are NEVER lost
+              remote_user_state = {}
+              merged = {}
+              for d, items in remote_by_date.items():
+                  merged[d] = {j["id"]: j for j in items if "id" in j}
+                  for j in items:
+                      jid = j.get("id")
+                      if not jid:
+                          continue
+                      has_rating = bool(j.get("relevance_status") and j["relevance_status"] != "unrated")
+                      has_applied = bool(j.get("applied"))
+                      if has_rating or has_applied:
+                          remote_user_state[jid] = {
+                              "relevance_status": j.get("relevance_status", "unrated"),
+                              "feedback_updated_at": j.get("feedback_updated_at"),
+                              "learned_feedback": j.get("learned_feedback"),
+                              "applied": bool(j.get("applied", False)),
+                              "applied_at": j.get("applied_at"),
+                          }
+              for d, items in local_by_date.items():
+                  bucket = merged.setdefault(d, {})
+                  for j in items:
+                      jid = j.get("id")
+                      if not jid:
+                          continue
+                      if jid not in bucket:
+                          if jid in remote_user_state:
+                              j.update(remote_user_state[jid])
+                          bucket[jid] = j
+              ordered = {}
+              for d in sorted(merged.keys(), reverse=True):
+                  lst = list(merged[d].values())
+                  lst.sort(
+                      key=lambda x: (
+                          1 if x.get("relevance_status") == "relevant" else (-1 if x.get("relevance_status") == "not_relevant" else 0),
+                          float(x.get("relevance_score") or 0.0),
+                      ),
+                      reverse=True,
+                  )
+                  ordered[d] = lst
+              local_doc["jobs_by_date"] = ordered
+              return local_doc
+
+          def merge_seen(remote_seen, local_seen):
+              r_profs = remote_seen.get("profiles") or {}
+              l_profs = local_seen.get("profiles") or {}
+              out = {}
+              for pid in sorted(set(r_profs.keys()) | set(l_profs.keys())):
+                  rp = r_profs.get(pid) or {}
+                  lp = l_profs.get(pid) or {}
+                  qwm = {**(rp.get("query_watermarks") or {}), **(lp.get("query_watermarks") or {})}
+                  out[pid] = {
+                      "last_synced_at": lp.get("last_synced_at") or rp.get("last_synced_at"),
+                      "last_sync_mode": lp.get("last_sync_mode") or rp.get("last_sync_mode"),
+                      "query_watermarks": dict(sorted(qwm.items())),
+                      "urls": sorted(set(rp.get("urls") or []) | set(lp.get("urls") or [])),
+                      "composite_hashes": sorted(set(rp.get("composite_hashes") or []) | set(lp.get("composite_hashes") or [])),
+                  }
+              local_seen["profiles"] = out
+              return local_seen
+
+          r_jobs = json.loads(pathlib.Path("data/jobs.json").read_text())
+          l_jobs = json.loads(pathlib.Path("/tmp/scraped_jobs.json").read_text())
+          pathlib.Path("data/jobs.json").write_text(json.dumps(merge_jobs(r_jobs, l_jobs), indent=2, ensure_ascii=False) + "\n")
+
+          r_seen = json.loads(pathlib.Path("data/seen_jobs.json").read_text())
+          l_seen = json.loads(pathlib.Path("/tmp/scraped_seen_jobs.json").read_text())
+          pathlib.Path("data/seen_jobs.json").write_text(json.dumps(merge_seen(r_seen, l_seen), indent=2, ensure_ascii=False) + "\n")
+          PY
+            git add data/jobs.json data/seen_jobs.json
+            git commit -m "chore(jobs): update daily fetched jobs (merged) [skip ci]"
           done
 
           echo "Failed to push after retries."

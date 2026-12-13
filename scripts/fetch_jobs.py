@@ -81,7 +81,9 @@ INITIAL_LOOKBACK_HOURS = int(os.getenv("INITIAL_LOOKBACK_HOURS", "720"))  # 30 d
 DAILY_LOOKBACK_HOURS = int(os.getenv("DAILY_LOOKBACK_HOURS", "24"))       # 24 hours on subsequent runs
 JOBSPY_RESULTS_WANTED = int(os.getenv("JOBSPY_RESULTS_WANTED", "100"))
 JOBSPY_WORKERS = int(os.getenv("JOBSPY_WORKERS", "4"))
-DDG_BACKEND = os.getenv("DDG_BACKEND", "yahoo,duckduckgo")
+LINKEDIN_MAX_PAGES = int(os.getenv("LINKEDIN_MAX_PAGES", "3"))  # 10 jobs/page -> up to 30/query with 429 retry
+LINKEDIN_MAX_SECONDS_PER_PROFILE = int(os.getenv("LINKEDIN_MAX_SECONDS_PER_PROFILE", "90"))
+DDG_BACKEND = os.getenv("DDG_BACKEND", "brave,startpage,yahoo,duckduckgo")
 DDG_MAX_RESULTS = int(os.getenv("DDG_MAX_RESULTS", "50"))
 DDG_MAX_SECONDS_PER_PROFILE = int(os.getenv("DDG_MAX_SECONDS_PER_PROFILE", "60"))
 ARBEITNOW_MAX_PAGES = int(os.getenv("ARBEITNOW_MAX_PAGES", "8"))
@@ -816,6 +818,21 @@ def evaluate_and_score_job(
     # Generic seniority/title noise tokens that should NOT count as a role match on their own
     generic_role_words = {"senior", "junior", "lead", "staff", "principal", "associate", "mid", "level", "manager", "specialist", "consultant", "engineer", "developer"}
 
+    # Detect obvious non-software trades/engineering fields when profile is software/tech focused
+    profile_blob = " ".join(target_roles + core_keywords).lower()
+    is_tech_profile = bool(
+        re.search(r"\b(software|full\s*stack|backend|frontend|java|python|react|node|cloud|devops|data|ai|ml|web|mobile|ios|android|kubernetes|aws)\b", profile_blob)
+    )
+    non_tech_trade_re = re.compile(
+        r"\b(hvac|piping|civil|mechanical|electrical|mep|mining|hydrology|stormwater|acoustic|"
+        r"chiller|ductman|land\s+surveyor|draftsman|tekla|estimation\s+engineer|procurement|"
+        r"plumbing|structural\s+engineer|geotechnical|mechatronics|facade|welder|carpenter|"
+        r"nurse|pharmacist|dentist|driver|waiter|housekeeping|receptionist)\b",
+        re.IGNORECASE,
+    )
+    if is_tech_profile and non_tech_trade_re.search(title):
+        return False, 0.0, [], detected_level
+
     role_hit = False
     for role in target_roles:
         if contains_term(title, role):
@@ -831,11 +848,14 @@ def evaluate_and_score_job(
                     1 for t in role_tokens if t not in generic_role_words and contains_term(title, t)
                 )
                 ratio = hits / len(role_tokens)
-                if ratio >= 0.66 and specific_hits >= 1:
+                if (ratio >= 0.66 and specific_hits >= 1) or specific_hits >= 2:
                     score += 18.0
                     role_hit = True
                 elif specific_hits >= 1:
-                    score += 7.0 * specific_hits
+                    score += 8.0 * specific_hits
+                    # Also accept single domain-specific title match paired with 'engineer'/'developer'/'architect'
+                    if re.search(r"\b(engineer|developer|architect|programmer|coder)\b", title, re.IGNORECASE):
+                        role_hit = True
 
     core_hits = 0
     title_kw_hits = 0
@@ -1037,6 +1057,107 @@ def _scrape_single_jobspy_task(
     return out
 
 
+def _scrape_linkedin_guest_query(
+    role: str,
+    location: str,
+    lookback_hours: int,
+    force_remote: bool = False,
+    deadline: float | None = None,
+) -> list[dict[str, Any]]:
+    """
+    Direct LinkedIn Guest Jobs API scraper with polite exponential backoff on HTTP 429
+    and strict wall-clock deadline support so a sync can never stall.
+    """
+    endpoint = "https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search"
+    tpr_seconds = max(86400, int(lookback_hours) * 3600)
+    query_loc = "Worldwide" if is_remote_location_label(location) else location
+    out: list[dict[str, Any]] = []
+
+    for page in range(max(1, LINKEDIN_MAX_PAGES)):
+        if deadline is not None and time.monotonic() >= deadline:
+            break
+        params: dict[str, Any] = {
+            "keywords": role,
+            "location": query_loc,
+            "f_TPR": f"r{tpr_seconds}",
+            "start": page * 10,
+        }
+        if force_remote or is_remote_location_label(location):
+            params["f_WT"] = "2"  # LinkedIn workplace type: Remote
+
+        page_ok = False
+        cards: list[Any] = []
+        for attempt in range(3):
+            if deadline is not None and time.monotonic() >= deadline:
+                break
+            try:
+                resp = requests.get(
+                    endpoint,
+                    params=params,
+                    headers={
+                        "User-Agent": HTTP_HEADERS["User-Agent"],
+                        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                        "Accept-Language": "en-US,en;q=0.9",
+                    },
+                    timeout=12,
+                )
+                if resp.status_code == 200:
+                    soup = BeautifulSoup(resp.text, "html.parser")
+                    cards = soup.select("li")
+                    page_ok = True
+                    break
+                if resp.status_code == 429:
+                    time.sleep(1.2 * (attempt + 1) + random.uniform(0.2, 0.6))
+                    continue
+                break
+            except Exception as exc:
+                logger.warning("LinkedIn Guest API error (role='%s' loc='%s'): %s", role, location, exc)
+                time.sleep(0.8)
+
+        if not page_ok or not cards:
+            break
+
+        page_count = 0
+        for card in cards:
+            title_el = card.select_one("h3")
+            link_el = card.select_one("a.base-card__full-link") or card.select_one("a[href*='/jobs/view/']")
+            if not title_el or not link_el:
+                continue
+            href = safe_str(link_el.get("href"))
+            if not href:
+                continue
+            comp_el = card.select_one("h4")
+            loc_el = card.select_one(".job-search-card__location")
+            time_el = card.select_one("time")
+
+            raw_loc = loc_el.get_text(strip=True) if loc_el else location
+            date_posted = safe_str(time_el.get("datetime"))[:10] if time_el else ""
+
+            out.append(
+                {
+                    "title": title_el.get_text(strip=True),
+                    "company": comp_el.get_text(strip=True) if comp_el else "Unknown Company",
+                    "location": raw_loc or location,
+                    "source": "LinkedIn Jobs",
+                    "source_detail": "LinkedIn",
+                    "url": href,
+                    "date_posted": date_posted,
+                    "salary": "",
+                    "job_type": "",
+                    "is_remote": force_remote or is_remote_location_label(raw_loc),
+                    "experience_level": "",
+                    "snippet": "",
+                }
+            )
+            page_count += 1
+
+        if page_count < 8:
+            break
+        polite_sleep(0.5, 1.0)
+
+    return out
+
+
 def fetch_jobspy_for_profile(
     profile: dict[str, Any],
     sync_window: dict[str, Any],
@@ -1131,16 +1252,36 @@ def fetch_jobspy_for_profile(
             return site_results
 
         if site_name == "linkedin":
-            with ThreadPoolExecutor(max_workers=2) as li_pool:
-                futs = [
-                    li_pool.submit(_scrape_single_jobspy_task, "linkedin", role, loc, hrs, g_hint, f_rem, c_ov)
-                    for role, loc, f_rem, c_ov, hrs, g_hint, _ in site_tasks
-                ]
-                for fut in as_completed(futs):
-                    try:
-                        site_results.extend(fut.result())
-                    except Exception as exc:
-                        logger.warning("JobSpy [linkedin] worker exception: %s", exc)
+            # Prioritize broad country-wide locations first across ALL target roles so every role gets covered within the time budget
+            def _loc_priority(item: tuple[Any, ...]) -> tuple[int, str]:
+                _, loc_val, f_rem_val, *_ = item
+                if f_rem_val:
+                    return (2, loc_val.lower())
+                # Broad country names (e.g. United Arab Emirates) before city-level duplicates (Dubai, Abu Dhabi)
+                is_country = loc_val.lower() in {c.lower() for _, c in COUNTRY_INDEED_MAP}
+                return (0 if is_country else 1, loc_val.lower())
+
+            ordered_li_tasks = sorted(site_tasks, key=_loc_priority)
+            li_start = time.monotonic()
+            li_deadline = li_start + LINKEDIN_MAX_SECONDS_PER_PROFILE
+            for idx, (role, loc, f_rem, _, hrs, _, _) in enumerate(ordered_li_tasks, 1):
+                if time.monotonic() >= li_deadline:
+                    logger.info(
+                        "LinkedIn Guest API reached %ds budget after %d/%d queries (%d jobs collected).",
+                        LINKEDIN_MAX_SECONDS_PER_PROFILE,
+                        idx - 1,
+                        len(ordered_li_tasks),
+                        len(site_results),
+                    )
+                    break
+                batch = _scrape_linkedin_guest_query(role, loc, hrs, force_remote=f_rem, deadline=li_deadline)
+                site_results.extend(batch)
+                polite_sleep(0.35, 0.7)
+            logger.info(
+                "LinkedIn Guest API collected %d raw items in %.1fs.",
+                len(site_results),
+                time.monotonic() - li_start,
+            )
             return site_results
 
         for role, loc, f_rem, c_ov, hrs, g_hint, _ in site_tasks:
@@ -1263,17 +1404,21 @@ def parse_linkedin_post_title(raw_title: str, body: str) -> tuple[str, str]:
     return (body[:120] if body else "LinkedIn Hiring Post"), "LinkedIn Post"
 
 
-def run_ddg_query(query: str, max_results: int, timelimit: str) -> list[dict[str, Any]]:
+def run_ddg_query(query: str, max_results: int, timelimit: str | None) -> list[dict[str, Any]]:
     if DDGS is None:
         return []
     with DDGS() as ddgs:
+        kwargs: dict[str, Any] = {"max_results": max_results, "backend": DDG_BACKEND}
+        if timelimit:
+            kwargs["timelimit"] = timelimit
         try:
-            res = ddgs.text(query, max_results=max_results, timelimit=timelimit, backend=DDG_BACKEND)
+            res = ddgs.text(query, **kwargs)
         except TypeError:
+            kwargs.pop("backend", None)
             try:
-                res = ddgs.text(query, max_results=max_results, timelimit=timelimit)
+                res = ddgs.text(query, **kwargs)
             except TypeError:
-                res = ddgs.text(keywords=query, max_results=max_results, timelimit=timelimit)
+                res = ddgs.text(keywords=query, **kwargs)
         return list(res or [])
 
 
@@ -1316,18 +1461,22 @@ def fetch_linkedin_posts_for_profile(
             hits = run_ddg_query(query, max_results=DDG_MAX_RESULTS, timelimit=timelimit)
             consecutive_errors = 0
         except Exception as exc:
-            # ddgs v9 raises DDGSException("No results found.") for empty result sets — not a failure
+            # ddgs v9 raises DDGSException("No results found.") when date-filtered — retry once without timelimit
             if "no results" in str(exc).lower():
                 consecutive_errors = 0
-                polite_sleep(0.2, 0.45)
+                try:
+                    hits = run_ddg_query(query, max_results=min(20, DDG_MAX_RESULTS), timelimit=None)
+                except Exception:
+                    polite_sleep(0.2, 0.45)
+                    continue
+            else:
+                consecutive_errors += 1
+                logger.warning("DDG query error (%s): %s", query, exc)
+                if consecutive_errors >= 4:
+                    logger.warning("Stopping DDG LinkedIn Posts early after 4 consecutive network/rate errors.")
+                    break
+                polite_sleep(1.0, 1.8)
                 continue
-            consecutive_errors += 1
-            logger.warning("DDG query error (%s): %s", query, exc)
-            if consecutive_errors >= 4:
-                logger.warning("Stopping DDG LinkedIn Posts early after 4 consecutive network/rate errors.")
-                break
-            polite_sleep(1.0, 1.8)
-            continue
 
         for item in hits:
             href = safe_str(item.get("href") or item.get("link") or item.get("url"))
@@ -1539,14 +1688,106 @@ def fetch_weworkremotely_jobs() -> list[dict[str, Any]]:
     return jobs
 
 
+def fetch_himalayas_jobs() -> list[dict[str, Any]]:
+    """Fetch recent remote jobs from Himalayas free public API with explicit locationRestrictions."""
+    jobs: list[dict[str, Any]] = []
+    for offset in (0, 20, 40):
+        url = f"https://himalayas.app/jobs/api?limit=20&offset={offset}"
+        try:
+            resp = requests.get(url, headers=HTTP_HEADERS, timeout=20)
+            resp.raise_for_status()
+            items = resp.json().get("jobs") or []
+        except Exception as exc:
+            logger.warning("Himalayas API failed (offset=%d): %s", offset, exc)
+            break
+        if not items:
+            break
+        for item in items:
+            job_url = safe_str(item.get("applicationLink") or item.get("guid"))
+            if not job_url:
+                continue
+            restrictions = item.get("locationRestrictions") or []
+            loc = ", ".join(str(r) for r in restrictions) if restrictions else "Worldwide (Remote)"
+            pub_ts = item.get("pubDate")
+            date_posted = ""
+            if isinstance(pub_ts, (int, float)):
+                date_posted = datetime.fromtimestamp(pub_ts, tz=timezone.utc).strftime("%Y-%m-%d")
+            min_s = safe_str(item.get("minSalary"))
+            max_s = safe_str(item.get("maxSalary"))
+            curr = safe_str(item.get("currency")) or "USD"
+            salary = f"{curr} {min_s} - {max_s}".strip() if (min_s and max_s) else ""
+            seniority_list = item.get("seniority") or []
+            jobs.append(
+                {
+                    "title": safe_str(item.get("title")),
+                    "company": safe_str(item.get("companyName")) or "Unknown Company",
+                    "location": loc,
+                    "source": "Remote Boards",
+                    "source_detail": "Himalayas",
+                    "url": job_url,
+                    "date_posted": date_posted,
+                    "salary": salary,
+                    "job_type": safe_str(item.get("employmentType")) or "Full Time",
+                    "is_remote": True,
+                    "experience_level": ", ".join(str(s) for s in seniority_list[:2]),
+                    "snippet": clean_html(safe_str(item.get("excerpt") or item.get("description")), max_len=450),
+                }
+            )
+    logger.info("Fetched %d jobs from Himalayas.", len(jobs))
+    return jobs
+
+
+def fetch_jobicy_jobs() -> list[dict[str, Any]]:
+    """Fetch recent remote jobs from Jobicy free public API."""
+    url = "https://jobicy.com/api/v2/remote-jobs?count=50"
+    try:
+        resp = requests.get(url, headers=HTTP_HEADERS, timeout=20)
+        resp.raise_for_status()
+        items = resp.json().get("jobs") or []
+    except Exception as exc:
+        logger.warning("Jobicy API failed: %s", exc)
+        return []
+
+    jobs: list[dict[str, Any]] = []
+    for item in items:
+        job_url = safe_str(item.get("url"))
+        if not job_url:
+            continue
+        loc = safe_str(item.get("jobGeo")) or "Worldwide (Remote)"
+        min_s = safe_str(item.get("salaryMin"))
+        max_s = safe_str(item.get("salaryMax"))
+        curr = safe_str(item.get("salaryCurrency")) or "USD"
+        salary = f"{curr} {min_s} - {max_s}".strip() if (min_s and max_s) else ""
+        jobs.append(
+            {
+                "title": safe_str(item.get("jobTitle")),
+                "company": safe_str(item.get("companyName")) or "Unknown Company",
+                "location": loc,
+                "source": "Remote Boards",
+                "source_detail": "Jobicy",
+                "url": job_url,
+                "date_posted": safe_str(item.get("pubDate"))[:10],
+                "salary": salary,
+                "job_type": ", ".join(item.get("jobType") or []) if isinstance(item.get("jobType"), list) else safe_str(item.get("jobType")),
+                "is_remote": True,
+                "experience_level": safe_str(item.get("jobLevel")),
+                "snippet": clean_html(safe_str(item.get("jobExcerpt") or item.get("jobDescription")), max_len=450),
+            }
+        )
+    logger.info("Fetched %d jobs from Jobicy.", len(jobs))
+    return jobs
+
+
 def fetch_all_remote_feeds(max_lookback_hours: int) -> list[dict[str, Any]]:
     t0 = time.monotonic()
     combined: list[dict[str, Any]] = []
-    with ThreadPoolExecutor(max_workers=3) as pool:
+    with ThreadPoolExecutor(max_workers=5) as pool:
         futs = [
             pool.submit(fetch_remotive_jobs),
             pool.submit(fetch_arbeitnow_jobs, max_lookback_hours),
             pool.submit(fetch_weworkremotely_jobs),
+            pool.submit(fetch_himalayas_jobs),
+            pool.submit(fetch_jobicy_jobs),
         ]
         for fut in as_completed(futs):
             try:
@@ -1780,6 +2021,8 @@ def run_fetch(
                     "relevance_score": score,
                     "relevance_status": "unrated",
                     "feedback_updated_at": None,
+                    "applied": False,
+                    "applied_at": None,
                 }
                 newly_accepted_today.append(job_record)
                 profile_new += 1
