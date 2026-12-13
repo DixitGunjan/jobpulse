@@ -10,6 +10,10 @@ on:
         description: 'Optional profile ID or name to fetch (leave blank for all profiles)'
         required: false
         default: ''
+      lookback_hours:
+        description: 'Optional lookback window in hours (blank = auto: 720h first run, 24h daily)'
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -44,12 +48,16 @@ jobs:
         env:
           JOB_FETCH_TZ: Asia/Dubai
           PROFILE_FILTER: ${{ github.event.inputs.profile }}
+          LOOKBACK_HOURS: ${{ github.event.inputs.lookback_hours }}
         run: |
+          ARGS=()
           if [ -n "$PROFILE_FILTER" ]; then
-            python scripts/fetch_jobs.py --profile "$PROFILE_FILTER"
-          else
-            python scripts/fetch_jobs.py
+            ARGS+=(--profile "$PROFILE_FILTER")
           fi
+          if [ -n "$LOOKBACK_HOURS" ]; then
+            ARGS+=(--lookback-hours "$LOOKBACK_HOURS")
+          fi
+          python scripts/fetch_jobs.py "${ARGS[@]}"
 
       - name: Commit and push updated job data
         run: |

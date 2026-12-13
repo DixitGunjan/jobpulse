@@ -7,13 +7,18 @@ Reads:
   - data/seen_jobs.json
   - data/jobs.json
 
-Fetches jobs with no arbitrary result cap across:
+Incremental Sync Window (tracked per profile in data/seen_jobs.json):
+  - First sync for a profile:  past 30 days (720h) | DDG timelimit="m" | Remote cutoff=30d
+  - Every subsequent sync:     past 24 hours (24h) | DDG timelimit="d" | Remote cutoff=24h
+
+Fetches jobs concurrently across:
   1. Job Boards via python-jobspy (LinkedIn Jobs, Indeed, Google Jobs)
-  2. LinkedIn Hiring Posts via ddgs / duckduckgo-search
+  2. LinkedIn Hiring Posts via ddgs / duckduckgo-search (consolidated OR dorks)
   3. Worldwide Remote APIs & RSS (Remotive, Arbeitnow, WeWorkRemotely)
 
 Applies:
   - Strict zero-repeat deduplication (normalized URL + composite title|company hash)
+  - Hard lookback date filtering
   - Experience-level filtering
   - Learned negative keyword exclusion & downweighting
   - Adaptive scoring using core_keywords + boosted_keywords
@@ -27,6 +32,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import inspect
 import json
 import logging
 import os
@@ -34,7 +40,8 @@ import random
 import re
 import sys
 import time
-from datetime import datetime, timezone
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -69,10 +76,11 @@ JOBS_PATH = DATA_DIR / "jobs.json"
 SEEN_JOBS_PATH = DATA_DIR / "seen_jobs.json"
 
 DEFAULT_TZ = os.getenv("JOB_FETCH_TZ", "Asia/Dubai")
+INITIAL_LOOKBACK_HOURS = int(os.getenv("INITIAL_LOOKBACK_HOURS", "720"))  # 30 days on first run
+DAILY_LOOKBACK_HOURS = int(os.getenv("DAILY_LOOKBACK_HOURS", "24"))       # 24 hours on subsequent runs
 JOBSPY_RESULTS_WANTED = int(os.getenv("JOBSPY_RESULTS_WANTED", "100"))
-JOBSPY_HOURS_OLD = int(os.getenv("JOBSPY_HOURS_OLD", "168"))  # 7 days; seen_jobs prevents repeats
+JOBSPY_WORKERS = int(os.getenv("JOBSPY_WORKERS", "6"))
 DDG_MAX_RESULTS = int(os.getenv("DDG_MAX_RESULTS", "50"))
-DDG_TIMELIMIT = os.getenv("DDG_TIMELIMIT", "m")  # past month; seen_jobs prevents repeats
 ARBEITNOW_MAX_PAGES = int(os.getenv("ARBEITNOW_MAX_PAGES", "8"))
 
 HTTP_HEADERS = {
@@ -84,15 +92,6 @@ HTTP_HEADERS = {
     "Accept": "application/json, application/xml, text/xml, */*;q=0.8",
 }
 
-STANDARD_EXPERIENCE_LEVELS = [
-    "Internship",
-    "Entry Level / Junior",
-    "Mid-Senior Level",
-    "Senior",
-    "Lead / Staff",
-    "Director / Executive",
-]
-
 # Tracking query parameters stripped during URL normalization
 TRACKING_PARAM_PREFIXES = ("utm_", "mc_", "fb", "gclid", "msclkid", "trk", "li_")
 TRACKING_PARAMS_EXACT = {
@@ -101,7 +100,6 @@ TRACKING_PARAMS_EXACT = {
     "referrer",
     "trackingid",
     "currentjobid",
-    "eBP",
     "ebp",
     "lipi",
     "midtoken",
@@ -124,6 +122,28 @@ TRACKING_PARAMS_EXACT = {
     "xkcb",
     "position",
     "pagenum",
+}
+
+# Canonicalize redundant location synonyms before issuing JobSpy queries
+LOCATION_CANONICAL_SYNONYMS: dict[str, str] = {
+    "uae": "United Arab Emirates",
+    "u.a.e": "United Arab Emirates",
+    "u.a.e.": "United Arab Emirates",
+    "united arab emirates": "United Arab Emirates",
+    "uk": "United Kingdom",
+    "u.k": "United Kingdom",
+    "u.k.": "United Kingdom",
+    "united kingdom": "United Kingdom",
+    "us": "United States",
+    "usa": "United States",
+    "u.s.a": "United States",
+    "united states": "United States",
+    "ksa": "Saudi Arabia",
+    "saudi arabia": "Saudi Arabia",
+    "remote": "Remote",
+    "worldwide": "Remote",
+    "anywhere": "Remote",
+    "global": "Remote",
 }
 
 # Map common city / region keywords to Indeed country strings supported by python-jobspy
@@ -220,6 +240,11 @@ EXPERIENCE_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
 
 REMOTE_LOCATION_TOKENS = {"remote", "worldwide", "anywhere", "global", "work from home", "wfh"}
 
+# Detect whether installed python-jobspy prefers `fetch_description` (v1.2+) or `linkedin_fetch_description`
+_JOBSPY_SUPPORTS_FETCH_DESC = (
+    scrape_jobs is not None and "fetch_description" in inspect.signature(scrape_jobs).parameters
+)
+
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(message)s",
@@ -229,12 +254,16 @@ logger = logging.getLogger("job_fetcher")
 
 
 # ---------------------------------------------------------------------------
-# Utility Helpers
+# Utility & Incremental Window Helpers
 # ---------------------------------------------------------------------------
 
 
+def now_utc() -> datetime:
+    return datetime.now(timezone.utc)
+
+
 def now_utc_iso() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return now_utc().strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def today_date_str() -> str:
@@ -242,7 +271,7 @@ def today_date_str() -> str:
         tz = ZoneInfo(DEFAULT_TZ)
         return datetime.now(tz).strftime("%Y-%m-%d")
     except Exception:
-        return datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        return now_utc().strftime("%Y-%m-%d")
 
 
 def safe_str(val: Any) -> str:
@@ -295,6 +324,22 @@ def is_remote_location_label(loc: str) -> bool:
     return any(tok in low for tok in REMOTE_LOCATION_TOKENS)
 
 
+def deduplicate_query_locations(locations: list[str]) -> list[str]:
+    """Collapse synonym locations (e.g. UAE + United Arab Emirates) for faster board queries."""
+    deduped: list[str] = []
+    seen_keys: set[str] = set()
+    for loc in locations:
+        cleaned = safe_str(loc)
+        if not cleaned:
+            continue
+        canonical = LOCATION_CANONICAL_SYNONYMS.get(cleaned.lower(), cleaned)
+        key = canonical.lower()
+        if key not in seen_keys:
+            seen_keys.add(key)
+            deduped.append(canonical)
+    return deduped or ["Remote"]
+
+
 def resolve_country_indeed(location: str) -> str:
     low = location.strip().lower()
     for needles, country in COUNTRY_INDEED_MAP:
@@ -304,7 +349,74 @@ def resolve_country_indeed(location: str) -> str:
     return "USA"
 
 
-def polite_sleep(min_s: float = 1.0, max_s: float = 2.4) -> None:
+def resolve_profile_sync_window(
+    profile_seen_entry: dict[str, Any],
+    override_hours: int | None = None,
+) -> dict[str, Any]:
+    """
+    Determine incremental sync window for a profile:
+      - First sync (no prior last_synced_at and no seen URLs): 30 days (720h)
+      - Subsequent syncs: 24 hours (daily incremental window)
+    """
+    if override_hours is not None and override_hours > 0:
+        hours = override_hours
+        mode = f"custom_{hours}h"
+    else:
+        has_synced_before = bool(profile_seen_entry.get("last_synced_at")) or bool(
+            profile_seen_entry.get("urls")
+        )
+        if has_synced_before:
+            hours = DAILY_LOOKBACK_HOURS
+            mode = f"daily_{hours}h"
+        else:
+            hours = INITIAL_LOOKBACK_HOURS
+            mode = "initial_30d" if hours == 720 else f"initial_{hours}h"
+
+    if hours <= 24:
+        ddg_timelimit = "d"
+        google_time_hint = "since yesterday"
+    elif hours <= 168:
+        ddg_timelimit = "w"
+        google_time_hint = "past week"
+    else:
+        ddg_timelimit = "m"
+        google_time_hint = "past month"
+
+    return {
+        "mode": mode,
+        "lookback_hours": hours,
+        "ddg_timelimit": ddg_timelimit,
+        "google_time_hint": google_time_hint,
+    }
+
+
+def is_within_lookback_window(date_posted_str: str, lookback_hours: int) -> bool:
+    """
+    Check if a job's date_posted (YYYY-MM-DD or ISO timestamp) falls inside lookback_hours.
+    Jobs without a posted date are allowed through (relies on board/DDG time filter + seen_jobs).
+    """
+    raw = safe_str(date_posted_str)
+    if not raw:
+        return True
+
+    now = now_utc()
+    try:
+        if len(raw) == 10 and raw[4] == "-" and raw[7] == "-":
+            # Date-only string (YYYY-MM-DD): add 24h buffer for timezone boundaries
+            dt = datetime.strptime(raw, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+            cutoff = (now - timedelta(hours=lookback_hours + 24)).replace(
+                hour=0, minute=0, second=0, microsecond=0
+            )
+            return dt >= cutoff
+        dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt >= (now - timedelta(hours=lookback_hours + 6))
+    except Exception:
+        return True
+
+
+def polite_sleep(min_s: float = 0.25, max_s: float = 0.65) -> None:
     time.sleep(random.uniform(min_s, max_s))
 
 
@@ -333,11 +445,9 @@ def normalize_url(url: str) -> str:
     # Canonicalize regional LinkedIn subdomains (e.g. ae.linkedin.com -> www.linkedin.com)
     if netloc == "linkedin.com" or netloc.endswith(".linkedin.com"):
         netloc = "www.linkedin.com"
-        # Canonicalize LinkedIn Job URLs: /jobs/view/some-title-1234567890/ -> /jobs/view/1234567890
         m_job = re.search(r"/jobs/view/(?:[^/]*-)?(\d+)", path)
         if m_job:
             return f"https://www.linkedin.com/jobs/view/{m_job.group(1)}"
-        # Canonicalize LinkedIn Posts / Feed updates: strip all query params
         if "/posts/" in path or "/feed/update/" in path:
             clean_path = re.sub(r"/+$", "", path)
             return f"https://www.linkedin.com{clean_path}"
@@ -375,7 +485,6 @@ def compute_composite_hash(title: str, company: str, fallback_url: str = "") -> 
     norm_title = normalize_text_key(title)
     norm_company = normalize_text_key(company)
     if not norm_company and fallback_url:
-        # Avoid false collisions when a LinkedIn post lacks an explicit company name
         norm_company = normalize_text_key(fallback_url)
     raw_key = f"{norm_title}|{norm_company}"
     return hashlib.sha256(raw_key.encode("utf-8")).hexdigest()
@@ -400,7 +509,6 @@ def detect_experience_levels(title: str, explicit_level: str = "", snippet: str 
         if pattern.search(primary_text):
             detected.append(label)
 
-    # Check snippet years-of-experience hints only if title had no explicit seniority signal
     if not detected and snippet:
         if re.search(r"\b(0[-–]1|0[-–]2|1[-–]2)\+?\s*years?\b", snippet, re.IGNORECASE):
             detected.append("Entry Level / Junior")
@@ -429,23 +537,19 @@ def matches_experience_level(
 
     allowed_set = set(allowed_levels)
 
-    # If the title itself strongly names a seniority level, enforce it strictly
     title_detected = detect_experience_levels(title, explicit_level, "")
     if title_detected:
         if any(lvl in allowed_set for lvl in title_detected):
             return True, title_detected[0]
         return False, title_detected[0]
 
-    # If no explicit seniority in title, check snippet-inferred level if any
     if detected:
         if any(lvl in allowed_set for lvl in detected):
             return True, detected[0]
-        # Allow Mid-Senior/Senior overlap gently when only inferred from snippet
         if "Mid-Senior Level" in allowed_set and detected[0] in {"Senior", "Entry Level / Junior"}:
             return True, detected[0]
         return False, detected[0]
 
-    # Unspecified seniority title (e.g. "Software Engineer"): allow unless user ONLY wants Internship or Director/Executive
     exclusive_edge_levels = {"Internship", "Director / Executive"}
     if allowed_set.issubset(exclusive_edge_levels):
         return False, primary_label
@@ -456,7 +560,6 @@ def contains_term(text: str, term: str) -> bool:
     clean_term = safe_str(term).strip()
     if not clean_term:
         return False
-    # Handle short symbols like C++, C#, .NET, AI, UI/UX safely
     escaped = re.escape(clean_term)
     prefix = r"(?<!\w)" if re.match(r"^\w", clean_term) else ""
     suffix = r"(?!\w)" if re.search(r"\w$", clean_term) else ""
@@ -484,15 +587,13 @@ def evaluate_and_score_job(
     title_and_company = f"{title} {company}"
     full_text = f"{title} {company} {snippet} {location}"
 
-    # 1. Hard negative keyword exclusion (built from past "Not Relevant" clicks or manual blocks)
-    negative_keywords = profile.get("negative_keywords") or []
-    for neg in negative_keywords:
+    # 1. Hard negative keyword exclusion
+    for neg in profile.get("negative_keywords") or []:
         neg_clean = safe_str(neg)
         if not neg_clean:
             continue
         if contains_term(title_and_company, neg_clean):
             return False, 0.0, [], "Unspecified"
-        # Multi-word negative phrases also filter snippet matches
         if " " in neg_clean and contains_term(snippet, neg_clean):
             return False, 0.0, [], "Unspecified"
 
@@ -502,8 +603,8 @@ def evaluate_and_score_job(
     if not level_ok:
         return False, 0.0, [], detected_level
 
-    # 3. Positive scoring: target_roles, core_keywords, boosted_keywords
-    score = 10.0  # Base score for query-matched board results
+    # 3. Positive scoring
+    score = 10.0
     matched_keywords: list[str] = []
 
     target_roles = [safe_str(r) for r in (profile.get("target_roles") or []) if safe_str(r)]
@@ -520,7 +621,6 @@ def evaluate_and_score_job(
             if role not in matched_keywords:
                 matched_keywords.append(role)
         else:
-            # Partial multi-word role overlap in title
             role_tokens = [t for t in normalize_text_key(role).split() if len(t) > 2]
             if role_tokens:
                 hits = sum(1 for t in role_tokens if contains_term(title, t))
@@ -544,11 +644,9 @@ def evaluate_and_score_job(
             if kw not in matched_keywords:
                 matched_keywords.append(kw)
 
-    # For broad feeds (Remote Boards / RSS), require explicit relevance to roles or core keywords
     if require_keyword_match and not role_hit and core_hits < 2:
         return False, 0.0, [], detected_level
 
-    # Boosted keywords learned from "Relevant" clicks
     for term, raw_weight in boosted_keywords.items():
         try:
             weight = float(raw_weight)
@@ -563,7 +661,6 @@ def evaluate_and_score_job(
         elif contains_term(f"{company} {snippet}", term):
             score += min(weight, 5.0) * 5.0
 
-    # Downweighted terms learned from "Not Relevant" clicks
     penalty = 0.0
     for term, raw_weight in downweighted_terms.items():
         try:
@@ -578,19 +675,15 @@ def evaluate_and_score_job(
             penalty += min(weight, 5.0) * 4.0
 
     score -= penalty
-
-    # Discard strongly penalized jobs
     if penalty >= 25.0 and score < 15.0:
         return False, score, matched_keywords, detected_level
 
-    # Location match bonus
     loc_low = location.lower()
     if any(pl.lower() in loc_low for pl in profile_locations if pl):
         score += 8.0
     elif job.get("is_remote") and any(is_remote_location_label(pl) for pl in profile_locations):
         score += 6.0
 
-    # Slight bonus for LinkedIn Posts with direct recruiter/founder hiring intent
     if job.get("source") == "LinkedIn Posts":
         if re.search(r"\b(hiring|looking for|dm me|reach out|apply|open role)\b", full_text, re.IGNORECASE):
             score += 6.0
@@ -599,7 +692,7 @@ def evaluate_and_score_job(
 
 
 # ---------------------------------------------------------------------------
-# Source 1: Job Boards via python-jobspy (LinkedIn Jobs, Indeed, Google Jobs)
+# Source 1: Job Boards via python-jobspy (Concurrent LinkedIn, Indeed, Google)
 # ---------------------------------------------------------------------------
 
 
@@ -628,115 +721,160 @@ def map_jobspy_source(site_val: str) -> str:
     return "LinkedIn Jobs"
 
 
-def fetch_jobspy_for_profile(profile: dict[str, Any]) -> list[dict[str, Any]]:
+def _scrape_single_jobspy_task(
+    site: str,
+    role: str,
+    location: str,
+    lookback_hours: int,
+    google_time_hint: str,
+) -> list[dict[str, Any]]:
+    is_remote_query = is_remote_location_label(location)
+    country_indeed = resolve_country_indeed(location)
+    google_term = (
+        f"{role} remote jobs {google_time_hint}"
+        if is_remote_query
+        else f"{role} jobs in {location} {google_time_hint}"
+    )
+
+    kwargs: dict[str, Any] = {
+        "site_name": [site],
+        "search_term": role,
+        "location": "Remote" if is_remote_query else location,
+        "results_wanted": JOBSPY_RESULTS_WANTED,
+        "hours_old": lookback_hours,
+        "country_indeed": country_indeed,
+        "verbose": 0,
+    }
+    if is_remote_query:
+        kwargs["is_remote"] = True
+    if site == "google":
+        kwargs["google_search_term"] = google_term
+    if site == "linkedin":
+        if _JOBSPY_SUPPORTS_FETCH_DESC:
+            kwargs["fetch_description"] = False
+        else:
+            kwargs["linkedin_fetch_description"] = False
+
+    polite_sleep(0.15, 0.45)
+
+    out: list[dict[str, Any]] = []
+    try:
+        df = scrape_jobs(**kwargs)
+        if df is None or df.empty:
+            return out
+        for _, row_series in df.iterrows():
+            row = row_series.to_dict()
+            primary_url = safe_str(row.get("job_url")) or safe_str(row.get("job_url_direct"))
+            if not primary_url:
+                continue
+
+            raw_loc = safe_str(row.get("location")) or location
+            raw_remote = row.get("is_remote")
+            is_remote_flag = (
+                bool(raw_remote)
+                if isinstance(raw_remote, bool)
+                else is_remote_location_label(raw_loc)
+            )
+            if is_remote_query:
+                is_remote_flag = True
+
+            date_posted_val = row.get("date_posted")
+            date_posted_str = ""
+            if date_posted_val is not None and safe_str(date_posted_val):
+                date_posted_str = safe_str(date_posted_val)[:10]
+
+            out.append(
+                {
+                    "title": safe_str(row.get("title")),
+                    "company": safe_str(row.get("company")) or "Unknown Company",
+                    "location": raw_loc,
+                    "source": map_jobspy_source(safe_str(row.get("site")) or site),
+                    "source_detail": site.capitalize(),
+                    "url": primary_url,
+                    "date_posted": date_posted_str,
+                    "salary": format_salary(row),
+                    "job_type": safe_str(row.get("job_type")),
+                    "is_remote": is_remote_flag,
+                    "experience_level": safe_str(row.get("job_level")),
+                    "snippet": clean_html(safe_str(row.get("description")), max_len=450),
+                }
+            )
+    except Exception as exc:
+        logger.warning(
+            "JobSpy [%s] failed for role='%s' location='%s': %s",
+            site,
+            role,
+            location,
+            exc,
+        )
+    return out
+
+
+def fetch_jobspy_for_profile(
+    profile: dict[str, Any],
+    sync_window: dict[str, Any],
+) -> list[dict[str, Any]]:
     if scrape_jobs is None:
         logger.warning("python-jobspy is not installed; skipping Job Boards fetch.")
         return []
 
     roles = [safe_str(r) for r in (profile.get("target_roles") or []) if safe_str(r)]
-    locations = [safe_str(l) for l in (profile.get("locations") or []) if safe_str(l)]
+    raw_locations = [safe_str(l) for l in (profile.get("locations") or []) if safe_str(l)]
     if not roles:
         logger.info("Profile '%s' has no target_roles; skipping JobSpy.", profile.get("name"))
         return []
-    if not locations:
-        locations = ["Remote"]
+
+    # Collapse redundant synonyms like "UAE" + "United Arab Emirates"
+    query_locations = deduplicate_query_locations(raw_locations)
+    sites = ["linkedin", "indeed", "google"]
+    lookback_hours = sync_window["lookback_hours"]
+    google_time_hint = sync_window["google_time_hint"]
+
+    tasks = [(site, role, loc) for role in roles for loc in query_locations for site in sites]
+    logger.info(
+        "JobSpy starting %d concurrent queries (workers=%d, hours_old=%d, mode=%s) for profile '%s'",
+        len(tasks),
+        JOBSPY_WORKERS,
+        lookback_hours,
+        sync_window["mode"],
+        profile.get("name"),
+    )
 
     results: list[dict[str, Any]] = []
-    sites_to_query = ["linkedin", "indeed", "google"]
+    t0 = time.monotonic()
+    with ThreadPoolExecutor(max_workers=max(1, JOBSPY_WORKERS)) as pool:
+        futures = [
+            pool.submit(_scrape_single_jobspy_task, site, role, loc, lookback_hours, google_time_hint)
+            for site, role, loc in tasks
+        ]
+        for fut in as_completed(futures):
+            try:
+                results.extend(fut.result())
+            except Exception as exc:
+                logger.warning("JobSpy worker exception: %s", exc)
 
-    for role in roles:
-        for location in locations:
-            is_remote_query = is_remote_location_label(location)
-            country_indeed = resolve_country_indeed(location)
-            google_term = f"{role} jobs {location}" if not is_remote_query else f"{role} remote jobs"
-
-            for site in sites_to_query:
-                logger.info(
-                    "JobSpy [%s] profile='%s' role='%s' location='%s' (results_wanted=%d)",
-                    site,
-                    profile.get("name"),
-                    role,
-                    location,
-                    JOBSPY_RESULTS_WANTED,
-                )
-                kwargs: dict[str, Any] = {
-                    "site_name": [site],
-                    "search_term": role,
-                    "location": "Remote" if is_remote_query else location,
-                    "results_wanted": JOBSPY_RESULTS_WANTED,
-                    "hours_old": JOBSPY_HOURS_OLD,
-                    "country_indeed": country_indeed,
-                    "verbose": 0,
-                }
-                if is_remote_query:
-                    kwargs["is_remote"] = True
-                if site == "google":
-                    kwargs["google_search_term"] = google_term
-                if site == "linkedin":
-                    kwargs["linkedin_fetch_description"] = False
-
-                try:
-                    df = scrape_jobs(**kwargs)
-                    if df is None or df.empty:
-                        continue
-                    for _, row_series in df.iterrows():
-                        row = row_series.to_dict()
-                        url = safe_str(row.get("job_url_direct")) or safe_str(row.get("job_url"))
-                        # Prefer canonical job_url for LinkedIn/Indeed when direct is empty or messy
-                        primary_url = safe_str(row.get("job_url")) or url
-                        if not primary_url:
-                            continue
-
-                        raw_loc = safe_str(row.get("location")) or location
-                        raw_remote = row.get("is_remote")
-                        is_remote_flag = bool(raw_remote) if isinstance(raw_remote, bool) else is_remote_location_label(raw_loc)
-                        if is_remote_query:
-                            is_remote_flag = True
-
-                        date_posted_val = row.get("date_posted")
-                        date_posted_str = ""
-                        if date_posted_val is not None and safe_str(date_posted_val):
-                            date_posted_str = safe_str(date_posted_val)[:10]
-
-                        results.append(
-                            {
-                                "title": safe_str(row.get("title")),
-                                "company": safe_str(row.get("company")) or "Unknown Company",
-                                "location": raw_loc,
-                                "source": map_jobspy_source(safe_str(row.get("site")) or site),
-                                "source_detail": site.capitalize(),
-                                "url": primary_url,
-                                "date_posted": date_posted_str,
-                                "salary": format_salary(row),
-                                "job_type": safe_str(row.get("job_type")),
-                                "is_remote": is_remote_flag,
-                                "experience_level": safe_str(row.get("job_level")),
-                                "snippet": clean_html(safe_str(row.get("description")), max_len=450),
-                            }
-                        )
-                except Exception as exc:
-                    logger.warning(
-                        "JobSpy [%s] failed for role='%s' location='%s': %s",
-                        site,
-                        role,
-                        location,
-                        exc,
-                    )
-                polite_sleep(1.2, 2.5)
-
-    logger.info("JobSpy collected %d raw items for profile '%s'.", len(results), profile.get("name"))
+    logger.info(
+        "JobSpy collected %d raw items for profile '%s' in %.1fs.",
+        len(results),
+        profile.get("name"),
+        time.monotonic() - t0,
+    )
     return results
 
 
 # ---------------------------------------------------------------------------
-# Source 2: LinkedIn Hiring Posts via ddgs / duckduckgo-search
+# Source 2: LinkedIn Hiring Posts via ddgs (Consolidated Fast OR Queries)
 # ---------------------------------------------------------------------------
 
 
 def build_linkedin_post_queries(profile: dict[str, Any]) -> list[tuple[str, str]]:
-    """Build deduplicated (query, target_location) tuples across posts and feed/update."""
+    """
+    Build concise, high-yield deduplicated (query, location_hint) tuples combining
+    both site:linkedin.com/posts and site:linkedin.com/feed/update in single OR queries.
+    """
     queries: list[tuple[str, str]] = []
     seen_q: set[str] = set()
+    site_clause = "(site:linkedin.com/posts OR site:linkedin.com/feed/update)"
 
     def add_query(q: str, loc_hint: str) -> None:
         q_clean = re.sub(r"\s+", " ", q).strip()
@@ -747,28 +885,39 @@ def build_linkedin_post_queries(profile: dict[str, Any]) -> list[tuple[str, str]
 
     roles = [safe_str(r) for r in (profile.get("target_roles") or []) if safe_str(r)]
     core_keywords = [safe_str(k) for k in (profile.get("core_keywords") or []) if safe_str(k)]
-    locations = [safe_str(l) for l in (profile.get("locations") or []) if safe_str(l)] or ["Remote"]
+    raw_locations = [safe_str(l) for l in (profile.get("locations") or []) if safe_str(l)] or ["Remote"]
+    locations = deduplicate_query_locations(raw_locations)
     custom_queries = [safe_str(q) for q in (profile.get("linkedin_post_queries") or []) if safe_str(q)]
 
-    # 1. Include user / Gemini-generated linkedin_post_queries across both LinkedIn post paths
+    # 1. Include user / Gemini-generated linkedin_post_queries (1 combined OR query each)
     for cq in custom_queries:
         if "site:linkedin.com" in cq.lower():
             add_query(cq, locations[0])
         else:
-            add_query(f"site:linkedin.com/posts {cq}", locations[0])
-            add_query(f"site:linkedin.com/feed/update {cq}", locations[0])
+            add_query(f"{site_clause} {cq}", locations[0])
 
-    # 2. Construct role + location dorks across both /posts and /feed/update
+    # 2. Group non-remote locations into a single OR clause to avoid N x M query explosion
+    non_remote_locs = [l for l in locations if not is_remote_location_label(l)]
+    has_remote = any(is_remote_location_label(l) for l in locations)
+
+    loc_groups: list[tuple[str, str]] = []
+    if non_remote_locs:
+        # Chunk into groups of up to 4 locations so DDG query length stays well under limits
+        for i in range(0, len(non_remote_locs), 4):
+            chunk = non_remote_locs[i : i + 4]
+            clause = "(" + " OR ".join(f'"{l}"' for l in chunk) + ")" if len(chunk) > 1 else f'"{chunk[0]}"'
+            loc_groups.append((clause, ", ".join(chunk)))
+    if has_remote:
+        loc_groups.append(('"Remote"', "Remote"))
+
     for role in roles:
-        for loc in locations:
-            add_query(f'site:linkedin.com/posts ("hiring" OR "looking for") "{role}" "{loc}"', loc)
-            add_query(f'site:linkedin.com/feed/update ("hiring" OR "looking for") "{role}" "{loc}"', loc)
+        for loc_clause, loc_hint in loc_groups:
+            add_query(f'{site_clause} ("hiring" OR "looking for") "{role}" {loc_clause}', loc_hint)
 
-    # 3. Also combine top core_keywords with hiring intent if roles list is small
     if core_keywords and len(roles) <= 2:
         top_kws = " ".join(f'"{kw}"' for kw in core_keywords[:2])
-        for loc in locations:
-            add_query(f'site:linkedin.com/posts "hiring" {top_kws} "{loc}"', loc)
+        for loc_clause, loc_hint in loc_groups:
+            add_query(f'{site_clause} "hiring" {top_kws} {loc_clause}', loc_hint)
 
     return queries
 
@@ -776,13 +925,11 @@ def build_linkedin_post_queries(profile: dict[str, Any]) -> list[tuple[str, str]
 def parse_linkedin_post_title(raw_title: str, body: str) -> tuple[str, str]:
     """Extract clean title and author/company from LinkedIn search result title."""
     title = safe_str(raw_title)
-    # Typical pattern: "Jane Doe on LinkedIn: We are hiring a Senior Engineer..."
     m = re.match(r"^(.+?)\s+(?:on\s+LinkedIn|posted\s+on\s+LinkedIn)\s*[:|-]\s*(.+)$", title, re.IGNORECASE)
     if m:
         author = m.group(1).strip()
         post_headline = m.group(2).strip()
         return post_headline[:160], f"{author} (LinkedIn Post)"
-    # Fallback pattern: "... | LinkedIn"
     cleaned = re.sub(r"\s*\|\s*LinkedIn\s*$", "", title, flags=re.IGNORECASE).strip()
     if cleaned:
         return cleaned[:160], "LinkedIn Recruiter / Founder Post"
@@ -792,7 +939,6 @@ def parse_linkedin_post_title(raw_title: str, body: str) -> tuple[str, str]:
 def run_ddg_query(query: str, max_results: int, timelimit: str) -> list[dict[str, Any]]:
     if DDGS is None:
         return []
-    # Support both newer `ddgs` (`text(query, ...)`) and older `duckduckgo_search` (`text(keywords=...)`)
     with DDGS() as ddgs:
         try:
             res = ddgs.text(query, max_results=max_results, timelimit=timelimit)
@@ -801,7 +947,10 @@ def run_ddg_query(query: str, max_results: int, timelimit: str) -> list[dict[str
         return list(res or [])
 
 
-def fetch_linkedin_posts_for_profile(profile: dict[str, Any]) -> list[dict[str, Any]]:
+def fetch_linkedin_posts_for_profile(
+    profile: dict[str, Any],
+    sync_window: dict[str, Any],
+) -> list[dict[str, Any]]:
     if DDGS is None:
         logger.warning("ddgs / duckduckgo-search is not installed; skipping LinkedIn Posts fetch.")
         return []
@@ -810,14 +959,29 @@ def fetch_linkedin_posts_for_profile(profile: dict[str, Any]) -> list[dict[str, 
     if not queries:
         return []
 
+    timelimit = sync_window["ddg_timelimit"]
+    logger.info(
+        "DDG LinkedIn Posts starting %d consolidated queries (timelimit=%s) for profile '%s'",
+        len(queries),
+        timelimit,
+        profile.get("name"),
+    )
+
     results: list[dict[str, Any]] = []
+    t0 = time.monotonic()
+    consecutive_failures = 0
+
     for query, loc_hint in queries:
-        logger.info("DDG LinkedIn Posts profile='%s' query=%s", profile.get("name"), query)
         try:
-            hits = run_ddg_query(query, max_results=DDG_MAX_RESULTS, timelimit=DDG_TIMELIMIT)
+            hits = run_ddg_query(query, max_results=DDG_MAX_RESULTS, timelimit=timelimit)
+            consecutive_failures = 0
         except Exception as exc:
+            consecutive_failures += 1
             logger.warning("DDG query failed (%s): %s", query, exc)
-            polite_sleep(2.5, 4.5)
+            if consecutive_failures >= 4:
+                logger.warning("Stopping DDG LinkedIn Posts early after 4 consecutive rate-limit/errors.")
+                break
+            polite_sleep(1.5, 2.5)
             continue
 
         for item in hits:
@@ -846,14 +1010,19 @@ def fetch_linkedin_posts_for_profile(profile: dict[str, Any]) -> list[dict[str, 
                     "snippet": body,
                 }
             )
-        polite_sleep(1.5, 3.2)
+        polite_sleep(0.5, 1.1)
 
-    logger.info("DDG collected %d raw LinkedIn posts for profile '%s'.", len(results), profile.get("name"))
+    logger.info(
+        "DDG collected %d raw LinkedIn posts for profile '%s' in %.1fs.",
+        len(results),
+        profile.get("name"),
+        time.monotonic() - t0,
+    )
     return results
 
 
 # ---------------------------------------------------------------------------
-# Source 3: Worldwide Remote APIs & RSS (Remotive, Arbeitnow, WeWorkRemotely)
+# Source 3: Worldwide Remote APIs & RSS (Parallel + Early Cutoff)
 # ---------------------------------------------------------------------------
 
 
@@ -861,7 +1030,7 @@ def fetch_remotive_jobs() -> list[dict[str, Any]]:
     url = "https://remotive.com/api/remote-jobs"
     logger.info("Fetching Remotive API: %s", url)
     try:
-        resp = requests.get(url, headers=HTTP_HEADERS, timeout=30)
+        resp = requests.get(url, headers=HTTP_HEADERS, timeout=25)
         resp.raise_for_status()
         data = resp.json()
     except Exception as exc:
@@ -898,15 +1067,15 @@ def fetch_remotive_jobs() -> list[dict[str, Any]]:
     return jobs
 
 
-def fetch_arbeitnow_jobs() -> list[dict[str, Any]]:
+def fetch_arbeitnow_jobs(max_lookback_hours: int) -> list[dict[str, Any]]:
     base_url = "https://www.arbeitnow.com/api/job-board-api"
+    cutoff_ts = (now_utc() - timedelta(hours=max_lookback_hours + 24)).timestamp()
     jobs: list[dict[str, Any]] = []
 
     for page in range(1, ARBEITNOW_MAX_PAGES + 1):
         url = f"{base_url}?page={page}"
-        logger.info("Fetching Arbeitnow API page %d", page)
         try:
-            resp = requests.get(url, headers=HTTP_HEADERS, timeout=30)
+            resp = requests.get(url, headers=HTTP_HEADERS, timeout=25)
             resp.raise_for_status()
             payload = resp.json()
         except Exception as exc:
@@ -917,6 +1086,7 @@ def fetch_arbeitnow_jobs() -> list[dict[str, Any]]:
         if not items:
             break
 
+        page_has_recent = False
         for item in items:
             job_url = safe_str(item.get("url"))
             if not job_url:
@@ -924,7 +1094,13 @@ def fetch_arbeitnow_jobs() -> list[dict[str, Any]]:
             created_ts = item.get("created_at")
             date_posted = ""
             if isinstance(created_ts, (int, float)):
+                if created_ts >= cutoff_ts:
+                    page_has_recent = True
+                else:
+                    continue
                 date_posted = datetime.fromtimestamp(created_ts, tz=timezone.utc).strftime("%Y-%m-%d")
+            else:
+                page_has_recent = True
 
             is_remote = bool(item.get("remote"))
             loc = safe_str(item.get("location")) or ("Remote" if is_remote else "Europe")
@@ -955,11 +1131,11 @@ def fetch_arbeitnow_jobs() -> list[dict[str, Any]]:
             )
 
         links = payload.get("links") or {}
-        if not links.get("next"):
+        if not links.get("next") or not page_has_recent:
             break
-        polite_sleep(0.4, 0.9)
+        polite_sleep(0.15, 0.35)
 
-    logger.info("Fetched %d jobs from Arbeitnow.", len(jobs))
+    logger.info("Fetched %d recent jobs from Arbeitnow (cutoff=%dh).", len(jobs), max_lookback_hours)
     return jobs
 
 
@@ -967,7 +1143,7 @@ def fetch_weworkremotely_jobs() -> list[dict[str, Any]]:
     rss_url = "https://weworkremotely.com/remote-jobs.rss"
     logger.info("Fetching WeWorkRemotely RSS: %s", rss_url)
     try:
-        resp = requests.get(rss_url, headers=HTTP_HEADERS, timeout=30)
+        resp = requests.get(rss_url, headers=HTTP_HEADERS, timeout=25)
         resp.raise_for_status()
         feed = feedparser.parse(resp.text)
     except Exception as exc:
@@ -980,7 +1156,6 @@ def fetch_weworkremotely_jobs() -> list[dict[str, Any]]:
         if not job_url:
             continue
         raw_title = safe_str(entry.get("title"))
-        # WWR format is typically "Company Name: Job Title"
         if ":" in raw_title:
             company_part, title_part = raw_title.split(":", 1)
             company = company_part.strip()
@@ -1019,12 +1194,21 @@ def fetch_weworkremotely_jobs() -> list[dict[str, Any]]:
     return jobs
 
 
-def fetch_all_remote_feeds() -> list[dict[str, Any]]:
+def fetch_all_remote_feeds(max_lookback_hours: int) -> list[dict[str, Any]]:
+    t0 = time.monotonic()
     combined: list[dict[str, Any]] = []
-    combined.extend(fetch_remotive_jobs())
-    combined.extend(fetch_arbeitnow_jobs())
-    combined.extend(fetch_weworkremotely_jobs())
-    logger.info("Total raw remote feed items fetched: %d", len(combined))
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        futs = [
+            pool.submit(fetch_remotive_jobs),
+            pool.submit(fetch_arbeitnow_jobs, max_lookback_hours),
+            pool.submit(fetch_weworkremotely_jobs),
+        ]
+        for fut in as_completed(futs):
+            try:
+                combined.extend(fut.result())
+            except Exception as exc:
+                logger.warning("Remote feed worker failed: %s", exc)
+    logger.info("Total raw remote feed items fetched: %d in %.1fs.", len(combined), time.monotonic() - t0)
     return combined
 
 
@@ -1034,14 +1218,12 @@ def remote_job_matches_profile_location(job: dict[str, Any], profile_locations: 
     wants_remote = any(is_remote_location_label(loc) for loc in profile_locations)
     job_loc_low = safe_str(job.get("location")).lower()
 
-    # Check direct location match (e.g., "Europe", "Germany", "UAE", "UK")
     for pl in profile_locations:
         pl_low = pl.strip().lower()
         if pl_low and pl_low in job_loc_low:
             return True
 
     if wants_remote and job.get("is_remote"):
-        # If the job explicitly restricts to USA-only and user didn't ask for USA, still check cleanly
         us_only = bool(re.search(r"\b(usa only|us only|united states only)\b", job_loc_low))
         user_wants_us = any(
             re.search(r"\b(us|usa|united states|america)\b", pl.lower()) for pl in profile_locations
@@ -1060,11 +1242,13 @@ def remote_job_matches_profile_location(job: dict[str, Any], profile_locations: 
 
 def run_fetch(
     profile_filter: str | None = None,
+    lookback_hours_override: int | None = None,
     skip_jobspy: bool = False,
     skip_ddg: bool = False,
     skip_remote: bool = False,
     dry_run: bool = False,
-) -> dict[str, int]:
+) -> dict[str, Any]:
+    start_ts = time.monotonic()
     profiles_data = load_json(
         PROFILES_PATH,
         {"schema_version": 1, "updated_at": None, "profiles": []},
@@ -1078,6 +1262,7 @@ def run_fetch(
                 "last_run_new_jobs": 0,
                 "last_run_skipped_duplicates": 0,
                 "last_run_filtered_out": 0,
+                "profile_sync_modes": {},
             },
             "jobs_by_date": {},
         },
@@ -1098,10 +1283,26 @@ def run_fetch(
             save_json(JOBS_PATH, jobs_data)
         return {"new_jobs": 0, "skipped_duplicates": 0, "filtered_out": 0}
 
-    # Fetch remote feeds once and share across all profiles
+    seen_profiles: dict[str, dict[str, Any]] = seen_data.setdefault("profiles", {})
+
+    # Pre-compute each profile's incremental sync window (30d first run vs 24h subsequent runs)
+    profile_windows: dict[str, dict[str, Any]] = {}
+    for profile in profiles:
+        pid = safe_str(profile.get("id"))
+        if not pid:
+            continue
+        entry = seen_profiles.setdefault(pid, {"last_synced_at": None, "last_sync_mode": None, "urls": [], "composite_hashes": []})
+        profile_windows[pid] = resolve_profile_sync_window(entry, override_hours=lookback_hours_override)
+
+    max_lookback_hours = max(
+        (w["lookback_hours"] for w in profile_windows.values()),
+        default=DAILY_LOOKBACK_HOURS,
+    )
+
+    # Fetch shared remote feeds once in parallel
     remote_feed_jobs: list[dict[str, Any]] = []
     if not skip_remote:
-        remote_feed_jobs = fetch_all_remote_feeds()
+        remote_feed_jobs = fetch_all_remote_feeds(max_lookback_hours)
 
     today_key = today_date_str()
     run_timestamp = now_utc_iso()
@@ -1109,12 +1310,11 @@ def run_fetch(
     jobs_by_date: dict[str, list[dict[str, Any]]] = jobs_data.get("jobs_by_date") or {}
     existing_today_jobs = jobs_by_date.get(today_key) or []
 
-    seen_profiles: dict[str, dict[str, list[str]]] = seen_data.setdefault("profiles", {})
-
     total_new = 0
     total_dupes = 0
     total_filtered = 0
     newly_accepted_today: list[dict[str, Any]] = []
+    profile_sync_modes: dict[str, str] = {}
 
     for profile in profiles:
         profile_id = safe_str(profile.get("id"))
@@ -1122,15 +1322,28 @@ def run_fetch(
         if not profile_id:
             continue
 
+        sync_window = profile_windows[profile_id]
+        lookback_hours = sync_window["lookback_hours"]
+        profile_sync_modes[profile_name] = sync_window["mode"]
+
         logger.info("====================================================")
-        logger.info("Processing profile: %s (%s)", profile_name, profile_id)
+        logger.info(
+            "Processing profile: %s (%s) | mode=%s (lookback=%dh, ddg=%s)",
+            profile_name,
+            profile_id,
+            sync_window["mode"],
+            lookback_hours,
+            sync_window["ddg_timelimit"],
+        )
         logger.info("====================================================")
 
-        profile_seen_entry = seen_profiles.setdefault(profile_id, {"urls": [], "composite_hashes": []})
+        profile_seen_entry = seen_profiles.setdefault(
+            profile_id,
+            {"last_synced_at": None, "last_sync_mode": None, "urls": [], "composite_hashes": []},
+        )
         seen_urls: set[str] = set(profile_seen_entry.get("urls") or [])
         seen_hashes: set[str] = set(profile_seen_entry.get("composite_hashes") or [])
 
-        # Also index any jobs already in jobs.json for this profile as extra safety
         for date_jobs in jobs_by_date.values():
             for existing_job in date_jobs:
                 if existing_job.get("profile_id") == profile_id:
@@ -1139,13 +1352,29 @@ def run_fetch(
                     if existing_job.get("composite_hash"):
                         seen_hashes.add(existing_job["composite_hash"])
 
-        candidate_batches: list[tuple[list[dict[str, Any]], bool]] = []
+        # Run JobSpy and LinkedIn Posts (DDG) concurrently for this profile
+        jobspy_jobs: list[dict[str, Any]] = []
+        ddg_jobs: list[dict[str, Any]] = []
+        with ThreadPoolExecutor(max_workers=2) as source_pool:
+            fut_jobspy = (
+                source_pool.submit(fetch_jobspy_for_profile, profile, sync_window)
+                if not skip_jobspy
+                else None
+            )
+            fut_ddg = (
+                source_pool.submit(fetch_linkedin_posts_for_profile, profile, sync_window)
+                if not skip_ddg
+                else None
+            )
+            if fut_jobspy is not None:
+                jobspy_jobs = fut_jobspy.result()
+            if fut_ddg is not None:
+                ddg_jobs = fut_ddg.result()
 
-        if not skip_jobspy:
-            candidate_batches.append((fetch_jobspy_for_profile(profile), False))
-
-        if not skip_ddg:
-            candidate_batches.append((fetch_linkedin_posts_for_profile(profile), False))
+        candidate_batches: list[tuple[list[dict[str, Any]], bool]] = [
+            (jobspy_jobs, False),
+            (ddg_jobs, False),
+        ]
 
         if not skip_remote and remote_feed_jobs:
             profile_locations = [safe_str(l) for l in (profile.get("locations") or []) if safe_str(l)]
@@ -1160,6 +1389,11 @@ def run_fetch(
 
         for batch, require_kw_match in candidate_batches:
             for raw_job in batch:
+                # Enforce lookback date filter (30d on first run, 24h on daily runs)
+                if not is_within_lookback_window(raw_job.get("date_posted", ""), lookback_hours):
+                    profile_filtered += 1
+                    continue
+
                 norm_url = normalize_url(raw_job.get("url", ""))
                 if not norm_url:
                     profile_filtered += 1
@@ -1185,7 +1419,6 @@ def run_fetch(
                     profile_filtered += 1
                     continue
 
-                # Mark seen immediately so same-run cross-source duplicates are skipped
                 seen_urls.add(norm_url)
                 seen_hashes.add(comp_hash)
 
@@ -1216,15 +1449,18 @@ def run_fetch(
                 newly_accepted_today.append(job_record)
                 profile_new += 1
 
-        # Save sorted deterministic ledger lists for clean git diffs
+        # Record per-profile last_synced_at so future runs use fast 24h incremental window
         seen_profiles[profile_id] = {
+            "last_synced_at": run_timestamp,
+            "last_sync_mode": sync_window["mode"],
             "urls": sorted(seen_urls),
             "composite_hashes": sorted(seen_hashes),
         }
 
         logger.info(
-            "Profile '%s' summary -> new: %d, duplicates skipped: %d, filtered out: %d",
+            "Profile '%s' (%s) -> new: %d, duplicates skipped: %d, filtered out: %d",
             profile_name,
+            sync_window["mode"],
             profile_new,
             profile_dupes,
             profile_filtered,
@@ -1233,7 +1469,6 @@ def run_fetch(
         total_dupes += profile_dupes
         total_filtered += profile_filtered
 
-    # Merge today's existing jobs + newly fetched jobs and sort descending by relevance_score
     merged_today = existing_today_jobs + newly_accepted_today
     if merged_today:
         merged_today.sort(
@@ -1245,7 +1480,6 @@ def run_fetch(
         )
         jobs_by_date[today_key] = merged_today
 
-    # Order jobs_by_date strictly descending by YYYY-MM-DD date key
     ordered_jobs_by_date = {
         date_k: jobs_by_date[date_k]
         for date_k in sorted(jobs_by_date.keys(), reverse=True)
@@ -1257,6 +1491,7 @@ def run_fetch(
         "last_run_new_jobs": total_new,
         "last_run_skipped_duplicates": total_dupes,
         "last_run_filtered_out": total_filtered,
+        "profile_sync_modes": profile_sync_modes,
     }
     jobs_data["jobs_by_date"] = ordered_jobs_by_date
 
@@ -1264,9 +1499,11 @@ def run_fetch(
     seen_data["updated_at"] = run_timestamp
     seen_data["profiles"] = seen_profiles
 
+    elapsed = time.monotonic() - start_ts
     if dry_run:
         logger.info(
-            "[DRY RUN] Would save %d new jobs (%d dupes skipped, %d filtered out).",
+            "[DRY RUN] Finished in %.1fs -> would save %d new jobs (%d dupes skipped, %d filtered out).",
+            elapsed,
             total_new,
             total_dupes,
             total_filtered,
@@ -1275,7 +1512,8 @@ def run_fetch(
         save_json(JOBS_PATH, jobs_data)
         save_json(SEEN_JOBS_PATH, seen_data)
         logger.info(
-            "Saved data/jobs.json and data/seen_jobs.json -> %d new jobs (%d dupes skipped, %d filtered out).",
+            "Finished in %.1fs -> saved %d new jobs (%d dupes skipped, %d filtered out).",
+            elapsed,
             total_new,
             total_dupes,
             total_filtered,
@@ -1285,12 +1523,19 @@ def run_fetch(
         "new_jobs": total_new,
         "skipped_duplicates": total_dupes,
         "filtered_out": total_filtered,
+        "profile_sync_modes": profile_sync_modes,
     }
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Fetch daily multi-profile jobs into GitHub JSON files.")
     parser.add_argument("--profile", type=str, default=None, help="Run only for a specific profile id or name.")
+    parser.add_argument(
+        "--lookback-hours",
+        type=int,
+        default=None,
+        help="Override lookback window in hours (default: 720h on first run per profile, 24h on subsequent runs).",
+    )
     parser.add_argument("--skip-jobspy", action="store_true", help="Skip LinkedIn/Indeed/Google jobspy scraping.")
     parser.add_argument("--skip-ddg", action="store_true", help="Skip LinkedIn hiring posts DuckDuckGo scraping.")
     parser.add_argument("--skip-remote", action="store_true", help="Skip Remotive/Arbeitnow/WeWorkRemotely feeds.")
@@ -1302,6 +1547,7 @@ if __name__ == "__main__":
     args = parse_args(sys.argv[1:])
     run_fetch(
         profile_filter=args.profile,
+        lookback_hours_override=args.lookback_hours,
         skip_jobspy=args.skip_jobspy,
         skip_ddg=args.skip_ddg,
         skip_remote=args.skip_remote,

@@ -608,9 +608,13 @@
             await loadAllDataFromGitHub(false);
             const newCount = state.jobsDoc.sync_stats?.last_run_new_jobs ?? 0;
             const dupCount = state.jobsDoc.sync_stats?.last_run_skipped_duplicates ?? 0;
+            const modeMap = state.jobsDoc.sync_stats?.profile_sync_modes || {};
+            const modesSummary = Object.entries(modeMap)
+              .map(([name, mode]) => `${name}: ${mode.replace("_", " ")}`)
+              .join(", ");
             showSyncBanner(
               `Sync completed — ${newCount} new job${newCount === 1 ? "" : "s"} fetched!`,
-              `${dupCount} duplicates skipped via seen_jobs.json • Finished in ${elapsedSec}s`,
+              `${modesSummary ? modesSummary + " • " : ""}${dupCount} duplicates skipped • Finished in ${elapsedSec}s`,
               targetRun.html_url,
               false
             );

@@ -117,8 +117,9 @@ Use the included `run_local.sh` script — it automatically detects a compatible
 | Variable | Default | Description |
 |---|---|---|
 | `JOB_FETCH_TZ` | `Asia/Dubai` | Timezone used to compute the `YYYY-MM-DD` date group key. |
+| `INITIAL_LOOKBACK_HOURS` | `720` (30 days) | Lookback window used on a profile's **first** sync. |
+| `DAILY_LOOKBACK_HOURS` | `24` (24 hours) | Incremental lookback window used on every **subsequent** sync for that profile. |
 | `JOBSPY_RESULTS_WANTED` | `100` | Max jobs requested per `(site, role, location)` query in `python-jobspy`. |
-| `JOBSPY_HOURS_OLD` | `168` | Recency window in hours for JobSpy queries (`seen_jobs.json` prevents duplicates). |
-| `DDG_MAX_RESULTS` | `50` | Max LinkedIn hiring posts fetched per DuckDuckGo dork query. |
-| `DDG_TIMELIMIT` | `m` | DuckDuckGo recency filter (`d`, `w`, `m`). |
-| `ARBEITNOW_MAX_PAGES` | `8` | Number of Arbeitnow API pages to paginate per sync. |
+| `JOBSPY_WORKERS` | `6` | Concurrent worker threads used for JobSpy scraping. |
+| `DDG_MAX_RESULTS` | `50` | Max LinkedIn hiring posts fetched per consolidated DuckDuckGo OR query. |
+| `ARBEITNOW_MAX_PAGES` | `8` | Max Arbeitnow API pages (stops early once postings are older than the lookback window). |
