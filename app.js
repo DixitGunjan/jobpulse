@@ -6,9 +6,25 @@
   // ---------------------------------------------------------------------------
 
   const AUTH_STORAGE_KEY = "jobpulse_auth_config"; // Browser auth ONLY (repo, branch, PAT, Gemini key)
+  const OWNER_COOKIE_NAME = "jobpulse_owner_id";
+  const UNLOCKED_COOKIE_NAME = "jobpulse_unlocked_owners";
   const WORKFLOW_FILE = "daily_job_fetch.yml";
   const PROFILES_PATH = "data/profiles.json";
   const JOBS_PATH = "data/jobs.json";
+
+  const SOURCE_OPTIONS = [
+    "LinkedIn Jobs",
+    "LinkedIn Posts",
+    "Indeed",
+    "Google Jobs",
+    "Remote Boards",
+  ];
+
+  const STATUS_OPTIONS = [
+    { value: "unrated", label: "Unrated" },
+    { value: "relevant", label: "👍 Relevant" },
+    { value: "not_relevant", label: "👎 Not Relevant" },
+  ];
 
   const EXPERIENCE_LEVELS = [
     "Internship",
@@ -57,11 +73,13 @@
     parsedResumeSummary: "",
     filters: {
       search: "",
-      source: "all",
-      location: "all",
-      status: "all",
+      sources: [],      // Multi-select array (empty = All Sources)
+      locations: [],    // Multi-select array (empty = All Locations; may include "__remote__")
+      statuses: [],     // Multi-select array (empty = All Statuses)
+      locationSearch: "",
       hideNotRelevant: false,
     },
+    openDropdown: null,
     savingJobIds: new Set(),
     expandedSnippets: new Set(),
     syncPollingTimer: null,
@@ -123,6 +141,98 @@
 
   function nowIso() {
     return new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+  }
+
+  // ---------------------------------------------------------------------------
+  // Owner Cookie & Per-Profile Edit Lock Helpers
+  // ---------------------------------------------------------------------------
+
+  function readCookie(name) {
+    const prefix = `${name}=`;
+    const parts = String(document.cookie || "").split(";");
+    for (const part of parts) {
+      const trimmed = part.trim();
+      if (trimmed.startsWith(prefix)) {
+        try {
+          return decodeURIComponent(trimmed.slice(prefix.length));
+        } catch {
+          return trimmed.slice(prefix.length);
+        }
+      }
+    }
+    return "";
+  }
+
+  function writeCookie(name, value, days = 365) {
+    const maxAge = days * 86400;
+    const secureFlag = window.location.protocol === "https:" ? "; Secure" : "";
+    document.cookie = `${name}=${encodeURIComponent(value)}; max-age=${maxAge}; path=/; SameSite=Lax${secureFlag}`;
+  }
+
+  function getBrowserOwnerId() {
+    return readCookie(OWNER_COOKIE_NAME).trim();
+  }
+
+  function getOrCreateBrowserOwnerId() {
+    let id = getBrowserOwnerId();
+    if (!id) {
+      const rand =
+        window.crypto && typeof window.crypto.randomUUID === "function"
+          ? window.crypto.randomUUID().replace(/-/g, "").slice(0, 16)
+          : Math.random().toString(36).slice(2, 12) + Date.now().toString(36);
+      id = `own_${rand}`;
+      writeCookie(OWNER_COOKIE_NAME, id, 365);
+    }
+    return id;
+  }
+
+  function getUnlockedOwnerIds() {
+    const set = new Set();
+    const primary = getBrowserOwnerId();
+    if (primary) set.add(primary);
+    const extra = readCookie(UNLOCKED_COOKIE_NAME);
+    if (extra) {
+      extra.split(",").map((s) => s.trim()).filter(Boolean).forEach((s) => set.add(s));
+    }
+    return set;
+  }
+
+  function addUnlockedOwnerId(ownerId) {
+    if (!ownerId) return;
+    const set = getUnlockedOwnerIds();
+    set.add(ownerId);
+    writeCookie(UNLOCKED_COOKIE_NAME, Array.from(set).join(","), 365);
+  }
+
+  async function sha256Hex(text) {
+    const data = new TextEncoder().encode(String(text || ""));
+    if (window.crypto && window.crypto.subtle) {
+      const hashBuf = await window.crypto.subtle.digest("SHA-256", data);
+      return Array.from(new Uint8Array(hashBuf))
+        .map((b) => b.toString(16).padStart(2, "0"))
+        .join("");
+    }
+    // Lightweight fallback hash for non-secure HTTP contexts without SubtleCrypto
+    let h = 2166136261;
+    for (let i = 0; i < data.length; i++) {
+      h ^= data[i];
+      h = Math.imul(h, 16777619);
+    }
+    return "fnv_" + (h >>> 0).toString(16);
+  }
+
+  function getProfileEditPermission(profile) {
+    if (!profile) return { canEdit: false, reason: "none" };
+    if (!hasGitHubWriteAuth()) {
+      return { canEdit: false, reason: "no_pat" };
+    }
+    if (!profile.owner_id) {
+      return { canEdit: false, reason: "unclaimed" };
+    }
+    if (getUnlockedOwnerIds().has(profile.owner_id)) {
+      return { canEdit: true, reason: "owner" };
+    }
+    return { canEdit: false, reason: "locked" };
   }
 
   function uniqueList(items) {
@@ -1082,10 +1192,22 @@ ${truncated}`;
     const job = dayJobs.find((j) => j.id === jobId);
     if (!job) return;
 
+    const profileObj = state.profilesDoc.profiles.find((p) => p.id === job.profile_id);
+    if (profileObj) {
+      const perm = getProfileEditPermission(profileObj);
+      if (!perm.canEdit) {
+        if (perm.reason === "unclaimed") {
+          showToast(`Claim ownership of "${profileObj.name}" first (in its Search Criteria panel) to rate jobs.`, "warning", 4500);
+        } else {
+          showToast(`Only the owner of "${profileObj.name}" can rate jobs & update learning weights. Filters remain active in read-only mode.`, "warning", 4500);
+        }
+        return;
+      }
+    }
+
     // Clicking the active button again resets status to "unrated"
     const nextStatus = job.relevance_status === clickedStatus ? "unrated" : clickedStatus;
     const prevJobSnapshot = deepClone(job);
-    const profileObj = state.profilesDoc.profiles.find((p) => p.id === job.profile_id);
     const prevProfileSnapshot = profileObj ? deepClone(profileObj) : null;
 
     // Optimistic UI update
@@ -1201,6 +1323,11 @@ ${truncated}`;
       openModal("modal-settings");
       return;
     }
+    const perm = getProfileEditPermission(state.profileDraft);
+    if (!perm.canEdit) {
+      showToast("Only the profile owner can save criteria changes.", "warning");
+      return;
+    }
 
     const btn = $("btn-save-profile-criteria");
     btn.disabled = true;
@@ -1239,9 +1366,80 @@ ${truncated}`;
     }
   }
 
+  async function claimActiveProfileOwnership() {
+    const profile = state.profilesDoc.profiles.find((p) => p.id === state.activeProfileId);
+    if (!profile) return;
+    if (!hasGitHubWriteAuth()) {
+      showToast("Connect GitHub Repo & PAT in Settings first to claim profile ownership.", "warning");
+      openModal("modal-settings");
+      return;
+    }
+    if (profile.owner_id) {
+      showToast("This profile already has an owner.", "info");
+      return;
+    }
+
+    const pinInput = prompt(
+      `Claim ownership of "${profile.name}" for this browser.\n\nOptional: enter an Owner PIN so you can unlock editing on another browser/phone later (leave blank to skip):`
+    );
+    if (pinInput === null) return; // cancelled
+
+    const ownerId = getOrCreateBrowserOwnerId();
+    const pinHash = pinInput.trim() ? await sha256Hex(pinInput.trim()) : "";
+
+    try {
+      const updatedDoc = await enqueueGitHubJsonMutation(
+        PROFILES_PATH,
+        `profile: set owner for ${profile.name} [skip ci]`,
+        state.profilesDoc,
+        (remoteDoc) => {
+          const target = (remoteDoc.profiles || []).find((p) => p.id === profile.id);
+          if (target && !target.owner_id) {
+            target.owner_id = ownerId;
+            if (pinHash) target.owner_pin_hash = pinHash;
+            target.updated_at = nowIso();
+          }
+          remoteDoc.updated_at = nowIso();
+          return remoteDoc;
+        }
+      );
+      state.profilesDoc = updatedDoc;
+      syncDraftFromActiveProfile();
+      renderAll();
+      showToast(`Ownership claimed! Only browsers with your owner cookie${pinHash ? " (or Owner PIN)" : ""} can edit "${profile.name}".`, "success", 5000);
+    } catch (err) {
+      showToast(`Could not claim ownership: ${err.message}`, "error", 5500);
+    }
+  }
+
+  async function unlockActiveProfileWithPin() {
+    const profile = state.profilesDoc.profiles.find((p) => p.id === state.activeProfileId);
+    if (!profile || !profile.owner_id) return;
+    if (!profile.owner_pin_hash) {
+      showToast(`"${profile.name}" has no Owner PIN configured — it can only be edited from the browser that created it.`, "warning", 5000);
+      return;
+    }
+    const pin = prompt(`Enter the Owner PIN for "${profile.name}" to unlock editing on this browser:`);
+    if (pin === null || !pin.trim()) return;
+
+    const hashed = await sha256Hex(pin.trim());
+    if (hashed !== profile.owner_pin_hash) {
+      showToast("Incorrect Owner PIN.", "error");
+      return;
+    }
+    addUnlockedOwnerId(profile.owner_id);
+    renderAll();
+    showToast(`Unlocked "${profile.name}" for editing in this browser!`, "success");
+  }
+
   async function deleteActiveProfile() {
     const profile = state.profilesDoc.profiles.find((p) => p.id === state.activeProfileId);
     if (!profile) return;
+    const perm = getProfileEditPermission(profile);
+    if (!perm.canEdit) {
+      showToast("Only the profile owner can delete this profile.", "warning");
+      return;
+    }
     if (!confirm(`Delete profile "${profile.name}" from data/profiles.json? Existing fetched jobs remain in history.`)) {
       return;
     }
@@ -1279,6 +1477,8 @@ ${truncated}`;
     $("btn-submit-profile").textContent = reparseProfile ? "Update Profile in GitHub" : "Save Profile to GitHub";
 
     $("new-profile-name").value = reparseProfile?.name || "";
+    const pinEl = $("new-profile-owner-pin");
+    if (pinEl) pinEl.value = "";
     $("new-profile-roles").value = (reparseProfile?.target_roles || []).join(", ");
     $("new-profile-keywords").value = (reparseProfile?.core_keywords || []).join(", ");
     $("new-profile-locations").value = (reparseProfile?.locations || ["Dubai", "Abu Dhabi", "UAE", "Remote"]).join(", ");
@@ -1331,6 +1531,9 @@ ${truncated}`;
     try {
       const targetId = state.reparseTargetProfileId || generateProfileId();
       const timestamp = nowIso();
+      const browserOwnerId = getOrCreateBrowserOwnerId();
+      const rawPin = ($("new-profile-owner-pin")?.value || "").trim();
+      const newPinHash = rawPin ? await sha256Hex(rawPin) : "";
 
       const updatedDoc = await enqueueGitHubJsonMutation(
         PROFILES_PATH,
@@ -1344,6 +1547,8 @@ ${truncated}`;
           const profilePayload = {
             id: targetId,
             name,
+            owner_id: existing?.owner_id || browserOwnerId,
+            owner_pin_hash: newPinHash || existing?.owner_pin_hash || "",
             created_at: existing?.created_at || timestamp,
             updated_at: timestamp,
             resume_filename: state.parsedResumeFilename || existing?.resume_filename || "",
@@ -1406,21 +1611,21 @@ ${truncated}`;
     if (state.activeProfileId !== "all" && job.profile_id !== state.activeProfileId) {
       return false;
     }
-    if (state.filters.source !== "all" && job.source !== state.filters.source) {
+    if (state.filters.sources.length > 0 && !state.filters.sources.includes(job.source)) {
       return false;
     }
-    if (state.filters.location === "__remote__") {
+    if (state.filters.locations.length > 0) {
       const locLow = String(job.location || "").toLowerCase();
-      if (!job.is_remote && !locLow.includes("remote") && !locLow.includes("worldwide")) {
-        return false;
-      }
-    } else if (state.filters.location !== "all") {
-      if (String(job.location || "").toLowerCase() !== state.filters.location.toLowerCase()) {
-        return false;
-      }
+      const matchedLoc = state.filters.locations.some((selected) => {
+        if (selected === "__remote__") {
+          return Boolean(job.is_remote) || locLow.includes("remote") || locLow.includes("worldwide") || locLow.includes("anywhere");
+        }
+        return locLow === selected.toLowerCase();
+      });
+      if (!matchedLoc) return false;
     }
     const status = job.relevance_status || "unrated";
-    if (state.filters.status !== "all" && status !== state.filters.status) {
+    if (state.filters.statuses.length > 0 && !state.filters.statuses.includes(status)) {
       return false;
     }
     if (state.filters.hideNotRelevant && status === "not_relevant") {
@@ -1502,7 +1707,7 @@ ${truncated}`;
       .join("");
   }
 
-  function renderChipList(containerId, items, fieldKey, colorClass) {
+  function renderChipList(containerId, items, fieldKey, colorClass, editable = true) {
     const container = $(containerId);
     if (!container) return;
     if (!items || items.length === 0) {
@@ -1514,19 +1719,23 @@ ${truncated}`;
         (val) => `
       <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium ${colorClass}">
         <span>${escapeHtml(val)}</span>
-        <button
-          type="button"
-          data-remove-chip="${escapeHtml(fieldKey)}"
-          data-chip-value="${escapeHtml(val)}"
-          class="hover:opacity-70 font-bold leading-none ml-0.5"
-          aria-label="Remove ${escapeHtml(val)}"
-        >×</button>
+        ${
+          editable
+            ? `<button
+                type="button"
+                data-remove-chip="${escapeHtml(fieldKey)}"
+                data-chip-value="${escapeHtml(val)}"
+                class="hover:opacity-70 font-bold leading-none ml-0.5"
+                aria-label="Remove ${escapeHtml(val)}"
+              >×</button>`
+            : ""
+        }
       </span>`
       )
       .join("");
   }
 
-  function renderWeightedChipMap(containerId, weightMap, fieldKey, colorClass, prefix) {
+  function renderWeightedChipMap(containerId, weightMap, fieldKey, colorClass, prefix, editable = true) {
     const container = $(containerId);
     if (!container) return;
     const entries = Object.entries(weightMap || {}).sort((a, b) => Number(b[1]) - Number(a[1]));
@@ -1540,13 +1749,17 @@ ${truncated}`;
       <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium ${colorClass}">
         <span>${escapeHtml(term)}</span>
         <span class="opacity-75 font-semibold">${prefix}${escapeHtml(weight)}</span>
-        <button
-          type="button"
-          data-remove-weighted="${escapeHtml(fieldKey)}"
-          data-chip-value="${escapeHtml(term)}"
-          class="hover:opacity-70 font-bold leading-none ml-0.5"
-          aria-label="Remove ${escapeHtml(term)}"
-        >×</button>
+        ${
+          editable
+            ? `<button
+                type="button"
+                data-remove-weighted="${escapeHtml(fieldKey)}"
+                data-chip-value="${escapeHtml(term)}"
+                class="hover:opacity-70 font-bold leading-none ml-0.5"
+                aria-label="Remove ${escapeHtml(term)}"
+              >×</button>`
+            : ""
+        }
       </span>`
       )
       .join("");
@@ -1561,8 +1774,59 @@ ${truncated}`;
 
     section.classList.remove("hidden");
     const d = state.profileDraft;
+    const perm = getProfileEditPermission(d);
+    const editable = perm.canEdit;
 
     $("customizer-profile-title").textContent = `${d.name} — Search Criteria`;
+
+    // Owner badge & action buttons
+    const ownerBadge = $("customizer-owner-badge");
+    const lockBanner = $("customizer-lock-banner");
+    const lockMessage = $("customizer-lock-message");
+    const btnClaim = $("btn-claim-ownership");
+    const btnUnlock = $("btn-unlock-ownership");
+    const btnReupload = $("btn-reupload-resume");
+    const btnDelete = $("btn-delete-profile");
+    const btnSave = $("btn-save-profile-criteria");
+
+    btnClaim.classList.add("hidden");
+    btnUnlock.classList.add("hidden");
+    lockBanner.classList.add("hidden");
+
+    if (perm.reason === "owner") {
+      ownerBadge.textContent = "Owner ✓";
+      ownerBadge.className = "text-xs px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-semibold";
+      ownerBadge.classList.remove("hidden");
+    } else if (perm.reason === "unclaimed") {
+      ownerBadge.textContent = "Unclaimed";
+      ownerBadge.className = "text-xs px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-semibold";
+      ownerBadge.classList.remove("hidden");
+      btnClaim.classList.remove("hidden");
+      lockBanner.classList.remove("hidden");
+      lockMessage.textContent =
+        "This profile has no owner cookie yet. Click \"Claim Ownership (This Browser)\" to lock editing to your browser (filters always work in read-only mode).";
+    } else if (perm.reason === "locked") {
+      ownerBadge.textContent = "Locked · Owner Only";
+      ownerBadge.className = "text-xs px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 font-semibold";
+      ownerBadge.classList.remove("hidden");
+      if (d.owner_pin_hash) btnUnlock.classList.remove("hidden");
+      lockBanner.classList.remove("hidden");
+      lockMessage.textContent = d.owner_pin_hash
+        ? "Read-only mode: this profile is owned by another browser. Use all filters freely, or click \"Unlock with Owner PIN\" to edit."
+        : "Read-only mode: only the browser that created this profile can update its criteria. Filters below work freely in read-only mode.";
+    } else {
+      ownerBadge.textContent = "Read-Only";
+      ownerBadge.className = "text-xs px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 font-semibold";
+      ownerBadge.classList.remove("hidden");
+      lockBanner.classList.remove("hidden");
+      lockMessage.textContent =
+        "Read-only mode: filters & search work freely. Connect your GitHub PAT in Settings (as profile owner) to edit criteria.";
+    }
+
+    btnReupload.classList.toggle("hidden", !editable);
+    btnDelete.classList.toggle("hidden", !editable);
+    btnSave.classList.toggle("hidden", !editable);
+
     const resumeBadge = $("customizer-resume-badge");
     if (d.resume_filename) {
       resumeBadge.textContent = d.resume_filename;
@@ -1571,35 +1835,91 @@ ${truncated}`;
       resumeBadge.classList.add("hidden");
     }
     $("customizer-profile-summary").textContent = d.summary || "Customize locations, experience levels, roles, and keywords. Save to apply on the next sync.";
-    $("customizer-unsaved-badge").classList.toggle("hidden", !state.hasUnsavedDraft);
+    $("customizer-unsaved-badge").classList.toggle("hidden", !state.hasUnsavedDraft || !editable);
 
-    renderChipList("editor-locations-chips", d.locations || [], "locations", "bg-sky-50 text-sky-800 border border-sky-200");
-    renderChipList("editor-roles-chips", d.target_roles || [], "target_roles", "bg-brand-50 text-brand-800 border border-brand-200");
-    renderChipList("editor-keywords-chips", d.core_keywords || [], "core_keywords", "bg-slate-100 text-slate-800 border border-slate-200");
-    renderChipList("editor-linkedin-queries-chips", d.linkedin_post_queries || [], "linkedin_post_queries", "bg-violet-50 text-violet-800 border border-violet-200 font-mono text-[11px]");
-    renderChipList("editor-negative-chips", d.negative_keywords || [], "negative_keywords", "bg-rose-50 text-rose-800 border border-rose-200");
+    renderChipList("editor-locations-chips", d.locations || [], "locations", "bg-sky-50 text-sky-800 border border-sky-200", editable);
+    renderChipList("editor-roles-chips", d.target_roles || [], "target_roles", "bg-brand-50 text-brand-800 border border-brand-200", editable);
+    renderChipList("editor-keywords-chips", d.core_keywords || [], "core_keywords", "bg-slate-100 text-slate-800 border border-slate-200", editable);
+    renderChipList("editor-linkedin-queries-chips", d.linkedin_post_queries || [], "linkedin_post_queries", "bg-violet-50 text-violet-800 border border-violet-200 font-mono text-[11px]", editable);
+    renderChipList("editor-negative-chips", d.negative_keywords || [], "negative_keywords", "bg-rose-50 text-rose-800 border border-rose-200", editable);
 
-    renderWeightedChipMap("editor-boosted-chips", d.boosted_keywords, "boosted_keywords", "bg-emerald-50 text-emerald-800 border border-emerald-200", "+");
-    renderWeightedChipMap("editor-downweighted-chips", d.downweighted_terms, "downweighted_terms", "bg-amber-50 text-amber-800 border border-amber-200", "-");
+    renderWeightedChipMap("editor-boosted-chips", d.boosted_keywords, "boosted_keywords", "bg-emerald-50 text-emerald-800 border border-emerald-200", "+", editable);
+    renderWeightedChipMap("editor-downweighted-chips", d.downweighted_terms, "downweighted_terms", "bg-amber-50 text-amber-800 border border-amber-200", "-", editable);
+
+    // Disable/hide criteria input rows when read-only
+    ["input-add-location", "input-add-role", "input-add-keyword", "input-add-li-query", "input-add-negative"].forEach((id) => {
+      const inp = $(id);
+      if (inp) {
+        inp.disabled = !editable;
+        inp.parentElement?.classList.toggle("hidden", !editable);
+      }
+    });
+    section.querySelectorAll("[data-quick-loc]").forEach((btn) => {
+      btn.parentElement?.classList.toggle("hidden", !editable);
+    });
 
     // Experience level checkboxes
     const expSet = new Set(d.experience_levels || []);
     $("editor-experience-levels").innerHTML = EXPERIENCE_LEVELS.map(
       (lvl) => `
-      <label class="flex items-center gap-2 px-3 py-2 rounded-lg border transition cursor-pointer text-xs font-medium ${
+      <label class="flex items-center gap-2 px-3 py-2 rounded-lg border transition text-xs font-medium ${
+        editable ? "cursor-pointer" : "cursor-default opacity-80"
+      } ${
         expSet.has(lvl)
           ? "border-brand-300 bg-brand-50/70 text-brand-900"
-          : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+          : "border-slate-200 bg-white text-slate-600" + (editable ? " hover:bg-slate-50" : "")
       }">
         <input
           type="checkbox"
           data-draft-exp="${escapeHtml(lvl)}"
           ${expSet.has(lvl) ? "checked" : ""}
-          class="rounded border-slate-300 text-brand-600 focus:ring-brand-500"
+          ${editable ? "" : "disabled"}
+          class="rounded border-slate-300 text-brand-600 focus:ring-brand-500 disabled:opacity-60"
         />
         <span>${escapeHtml(lvl)}</span>
       </label>`
     ).join("");
+  }
+
+  function formatMultiSelectLabel(selectedValues, allLabel, pluralNoun, labelLookup = null) {
+    if (!selectedValues || selectedValues.length === 0) return allLabel;
+    if (selectedValues.length === 1) {
+      const val = selectedValues[0];
+      return labelLookup ? labelLookup(val) : val;
+    }
+    return `${pluralNoun} (${selectedValues.length})`;
+  }
+
+  function renderMultiSelectMenu(kind, options, selectedList) {
+    const container = $(`ms-options-${kind}`);
+    if (!container) return;
+    const selectedSet = new Set(selectedList);
+
+    if (options.length === 0) {
+      container.innerHTML = `<p class="px-2 py-2 text-xs text-slate-400 italic">No matching options</p>`;
+      return;
+    }
+
+    container.innerHTML = options
+      .map(
+        (opt) => `
+      <label class="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-slate-50 cursor-pointer text-xs text-slate-700">
+        <input
+          type="checkbox"
+          data-ms-option="${escapeHtml(kind)}"
+          value="${escapeHtml(opt.value)}"
+          ${selectedSet.has(opt.value) ? "checked" : ""}
+          class="rounded border-slate-300 text-brand-600 focus:ring-brand-500 shrink-0"
+        />
+        <span class="truncate flex-1">${escapeHtml(opt.label)}</span>
+        ${
+          opt.count !== undefined
+            ? `<span class="text-[11px] text-slate-400 tabular-nums">${opt.count}</span>`
+            : ""
+        }
+      </label>`
+      )
+      .join("");
   }
 
   function renderFilterDropdowns() {
@@ -1612,34 +1932,105 @@ ${truncated}`;
         .join("");
     profileSel.value = state.activeProfileId;
 
-    // Populate Location dropdown dynamically from fetched jobs
-    const locSel = $("filter-location");
-    const prevLoc = state.filters.location;
-    const locations = uniqueList(
-      getAllJobsFlat()
-        .map((j) => j.location)
-        .filter((l) => l && l !== "Unspecified")
-    ).sort((a, b) => a.localeCompare(b));
+    const scopedJobs = getAllJobsFlat().filter(
+      (j) => state.activeProfileId === "all" || j.profile_id === state.activeProfileId
+    );
 
-    locSel.innerHTML =
-      `<option value="all">All Locations</option><option value="__remote__">Remote Only</option>` +
-      locations.map((l) => `<option value="${escapeHtml(l)}">${escapeHtml(l)}</option>`).join("");
-
-    if (prevLoc === "all" || prevLoc === "__remote__" || locations.includes(prevLoc)) {
-      locSel.value = prevLoc;
-    } else {
-      state.filters.location = "all";
-      locSel.value = "all";
+    // 1. Source Multi-Select
+    const sourceCounts = {};
+    for (const j of scopedJobs) {
+      sourceCounts[j.source] = (sourceCounts[j.source] || 0) + 1;
     }
+    renderMultiSelectMenu(
+      "source",
+      SOURCE_OPTIONS.map((s) => ({ value: s, label: s, count: sourceCounts[s] || 0 })),
+      state.filters.sources
+    );
+    $("ms-label-source").textContent = formatMultiSelectLabel(state.filters.sources, "All Sources", "Sources");
+    $("ms-btn-source").classList.toggle("border-brand-500", state.filters.sources.length > 0);
+    $("ms-btn-source").classList.toggle("bg-brand-50/40", state.filters.sources.length > 0);
+
+    // 2. Location Multi-Select (with dynamic search & counts)
+    const locCounts = {};
+    let remoteCount = 0;
+    for (const j of scopedJobs) {
+      const loc = String(j.location || "").trim();
+      if (loc && loc !== "Unspecified") {
+        locCounts[loc] = (locCounts[loc] || 0) + 1;
+      }
+      if (j.is_remote || loc.toLowerCase().includes("remote") || loc.toLowerCase().includes("worldwide") || loc.toLowerCase().includes("anywhere")) {
+        remoteCount += 1;
+      }
+    }
+    const allLocations = Object.keys(locCounts).sort((a, b) => (locCounts[b] - locCounts[a]) || a.localeCompare(b));
+    // Prune stale selected locations no longer present
+    state.filters.locations = state.filters.locations.filter(
+      (val) => val === "__remote__" || allLocations.includes(val)
+    );
+
+    const locSearch = state.filters.locationSearch.toLowerCase();
+    const locOptions = [
+      { value: "__remote__", label: "🌐 Remote / Worldwide Only", count: remoteCount },
+      ...allLocations.map((l) => ({ value: l, label: l, count: locCounts[l] })),
+    ].filter((opt) => !locSearch || opt.label.toLowerCase().includes(locSearch));
+
+    renderMultiSelectMenu("location", locOptions, state.filters.locations);
+    $("ms-label-location").textContent = formatMultiSelectLabel(
+      state.filters.locations,
+      "All Locations",
+      "Locations",
+      (v) => (v === "__remote__" ? "Remote Only" : v)
+    );
+    $("ms-btn-location").classList.toggle("border-brand-500", state.filters.locations.length > 0);
+    $("ms-btn-location").classList.toggle("bg-brand-50/40", state.filters.locations.length > 0);
+
+    // 3. Relevance Status Multi-Select
+    const statusCounts = { unrated: 0, relevant: 0, not_relevant: 0 };
+    for (const j of scopedJobs) {
+      const s = j.relevance_status || "unrated";
+      statusCounts[s] = (statusCounts[s] || 0) + 1;
+    }
+    renderMultiSelectMenu(
+      "status",
+      STATUS_OPTIONS.map((o) => ({ value: o.value, label: o.label, count: statusCounts[o.value] || 0 })),
+      state.filters.statuses
+    );
+    $("ms-label-status").textContent = formatMultiSelectLabel(
+      state.filters.statuses,
+      "All Statuses",
+      "Statuses",
+      (v) => STATUS_OPTIONS.find((o) => o.value === v)?.label || v
+    );
+    $("ms-btn-status").classList.toggle("border-brand-500", state.filters.statuses.length > 0);
+    $("ms-btn-status").classList.toggle("bg-brand-50/40", state.filters.statuses.length > 0);
 
     // Clear Filters button visibility
     const hasFilter =
       Boolean(state.filters.search) ||
-      state.filters.source !== "all" ||
-      state.filters.location !== "all" ||
-      state.filters.status !== "all" ||
+      state.filters.sources.length > 0 ||
+      state.filters.locations.length > 0 ||
+      state.filters.statuses.length > 0 ||
       state.filters.hideNotRelevant;
     $("btn-clear-filters").classList.toggle("hidden", !hasFilter);
+  }
+
+  function toggleMultiSelectDropdown(kind) {
+    const allKinds = ["source", "location", "status"];
+    const nextOpen = state.openDropdown === kind ? null : kind;
+    state.openDropdown = nextOpen;
+    for (const k of allKinds) {
+      const menu = $(`ms-menu-${k}`);
+      if (menu) menu.classList.toggle("hidden", k !== nextOpen);
+    }
+    if (nextOpen === "location") {
+      setTimeout(() => $("ms-search-location")?.focus(), 20);
+    }
+  }
+
+  function closeAllMultiSelectDropdowns() {
+    if (!state.openDropdown) return;
+    state.openDropdown = null;
+    ["source", "location", "status"].forEach((k) => $(`ms-menu-${k}`)?.classList.add("hidden"));
   }
 
   function getSourceBadgeClasses(source) {
@@ -1991,6 +2382,7 @@ ${truncated}`;
 
   function addChipToDraft(fieldKey, inputEl) {
     if (!state.profileDraft || !inputEl) return;
+    if (!getProfileEditPermission(state.profileDraft).canEdit) return;
     const raw = inputEl.value.trim();
     if (!raw) return;
 
@@ -2069,9 +2461,11 @@ ${truncated}`;
     });
     $("btn-save-profile-criteria").addEventListener("click", saveProfileDraftToGitHub);
     $("btn-delete-profile").addEventListener("click", deleteActiveProfile);
+    $("btn-claim-ownership").addEventListener("click", claimActiveProfileOwnership);
+    $("btn-unlock-ownership").addEventListener("click", unlockActiveProfileWithPin);
     $("btn-reupload-resume").addEventListener("click", () => {
       const current = state.profilesDoc.profiles.find((p) => p.id === state.activeProfileId);
-      if (current) openCreateProfileModal(current);
+      if (current && getProfileEditPermission(current).canEdit) openCreateProfileModal(current);
     });
 
     // Customizer chip inputs (Enter key & Add button)
@@ -2094,7 +2488,7 @@ ${truncated}`;
       }
     });
 
-    // Filter controls
+    // Filter controls (100% read-only safe)
     $("filter-search").addEventListener("input", (e) => {
       state.filters.search = e.target.value.trim();
       renderFilterDropdowns();
@@ -2103,20 +2497,9 @@ ${truncated}`;
     $("filter-profile").addEventListener("change", (e) => {
       selectProfileTab(e.target.value);
     });
-    $("filter-source").addEventListener("change", (e) => {
-      state.filters.source = e.target.value;
+    $("ms-search-location").addEventListener("input", (e) => {
+      state.filters.locationSearch = e.target.value.trim();
       renderFilterDropdowns();
-      renderJobFeed();
-    });
-    $("filter-location").addEventListener("change", (e) => {
-      state.filters.location = e.target.value;
-      renderFilterDropdowns();
-      renderJobFeed();
-    });
-    $("filter-status").addEventListener("change", (e) => {
-      state.filters.status = e.target.value;
-      renderFilterDropdowns();
-      renderJobFeed();
     });
     $("toggle-hide-not-relevant").addEventListener("change", (e) => {
       state.filters.hideNotRelevant = e.target.checked;
@@ -2124,20 +2507,55 @@ ${truncated}`;
       renderJobFeed();
     });
     $("btn-clear-filters").addEventListener("click", () => {
-      state.filters = { search: "", source: "all", location: "all", status: "all", hideNotRelevant: false };
+      state.filters = {
+        search: "",
+        sources: [],
+        locations: [],
+        statuses: [],
+        locationSearch: "",
+        hideNotRelevant: false,
+      };
       $("filter-search").value = "";
-      $("filter-source").value = "all";
-      $("filter-location").value = "all";
-      $("filter-status").value = "all";
+      $("ms-search-location").value = "";
       $("toggle-hide-not-relevant").checked = false;
+      closeAllMultiSelectDropdowns();
       renderFilterDropdowns();
       renderJobFeed();
     });
 
+    // Close multi-select dropdowns on outside click or Escape
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") closeAllMultiSelectDropdowns();
+    });
+
     // Delegated clicks across dynamic UI
     document.addEventListener("click", (e) => {
+      // Close open multi-select menu if clicking outside its container
+      if (state.openDropdown && !e.target.closest(`[data-ms-root="${state.openDropdown}"]`)) {
+        closeAllMultiSelectDropdowns();
+      }
+
       const target = e.target.closest("button");
       if (!target) return;
+
+      if (target.dataset.msToggle) {
+        toggleMultiSelectDropdown(target.dataset.msToggle);
+        return;
+      }
+
+      if (target.dataset.msClear) {
+        const k = target.dataset.msClear;
+        if (k === "source") state.filters.sources = [];
+        if (k === "location") {
+          state.filters.locations = [];
+          state.filters.locationSearch = "";
+          if ($("ms-search-location")) $("ms-search-location").value = "";
+        }
+        if (k === "status") state.filters.statuses = [];
+        renderFilterDropdowns();
+        renderJobFeed();
+        return;
+      }
 
       if (target.dataset.action === "open-settings") {
         openModal("modal-settings");
@@ -2164,6 +2582,7 @@ ${truncated}`;
       }
 
       if (target.dataset.quickLoc && state.profileDraft) {
+        if (!getProfileEditPermission(state.profileDraft).canEdit) return;
         state.profileDraft.locations = uniqueList([...(state.profileDraft.locations || []), target.dataset.quickLoc]);
         markDraftDirty();
         renderProfileCustomizer();
@@ -2171,6 +2590,7 @@ ${truncated}`;
       }
 
       if (target.dataset.removeChip && state.profileDraft) {
+        if (!getProfileEditPermission(state.profileDraft).canEdit) return;
         const field = target.dataset.removeChip;
         const val = target.dataset.chipValue;
         state.profileDraft[field] = (state.profileDraft[field] || []).filter((item) => item !== val);
@@ -2180,6 +2600,7 @@ ${truncated}`;
       }
 
       if (target.dataset.removeWeighted && state.profileDraft) {
+        if (!getProfileEditPermission(state.profileDraft).canEdit) return;
         const field = target.dataset.removeWeighted;
         const val = target.dataset.chipValue;
         if (state.profileDraft[field]) {
@@ -2203,10 +2624,30 @@ ${truncated}`;
       }
     });
 
-    // Delegated checkbox changes for draft experience levels
+    // Delegated checkbox changes for multi-select filters & draft experience levels
     document.addEventListener("change", (e) => {
+      const msKind = e.target?.dataset?.msOption;
+      if (msKind) {
+        const val = e.target.value;
+        const map = { source: "sources", location: "locations", status: "statuses" };
+        const key = map[msKind];
+        if (key) {
+          const set = new Set(state.filters[key]);
+          if (e.target.checked) set.add(val);
+          else set.delete(val);
+          state.filters[key] = Array.from(set);
+          renderFilterDropdowns();
+          renderJobFeed();
+        }
+        return;
+      }
+
       const expVal = e.target?.dataset?.draftExp;
       if (expVal && state.profileDraft) {
+        if (!getProfileEditPermission(state.profileDraft).canEdit) {
+          renderProfileCustomizer();
+          return;
+        }
         const set = new Set(state.profileDraft.experience_levels || []);
         if (e.target.checked) set.add(expVal);
         else set.delete(expVal);

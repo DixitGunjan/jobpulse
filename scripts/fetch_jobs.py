@@ -242,6 +242,85 @@ EXPERIENCE_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
 
 REMOTE_LOCATION_TOKENS = {"remote", "worldwide", "anywhere", "global", "work from home", "wfh"}
 
+# Truly borderless/worldwide remote labels (no specific foreign country attached)
+BORDERLESS_REMOTE_PATTERNS = re.compile(
+    r"^(remote(\s+job|\s+only|\s+work)?|worldwide(\s*\(remote\))?|anywhere(\s+in\s+the\s+world)?|"
+    r"global(\s+remote)?|100%\s*remote|work\s+from\s+home|wfh|unspecified)$",
+    re.IGNORECASE,
+)
+
+# Regional groups & country/city hierarchies used to verify location eligibility
+REGION_ALIASES: dict[str, set[str]] = {
+    "uae": {
+        "uae", "u.a.e", "united arab emirates", "dubai", "abu dhabi", "sharjah",
+        "ajman", "ras al khaimah", "fujairah", "umm al quwain", "al ain", "emirates",
+        "middle east", "mena", "gcc", "emea",
+    },
+    "saudi": {"saudi", "saudi arabia", "ksa", "riyadh", "jeddah", "dammam", "khobar", "middle east", "mena", "gcc", "emea"},
+    "qatar": {"qatar", "doha", "middle east", "mena", "gcc", "emea"},
+    "uk": {"uk", "u.k", "united kingdom", "london", "manchester", "edinburgh", "birmingham", "bristol", "glasgow", "england", "scotland", "wales", "britain", "emea", "europe"},
+    "europe": {
+        "europe", "eu", "emea", "germany", "berlin", "munich", "frankfurt", "hamburg",
+        "netherlands", "amsterdam", "rotterdam", "france", "paris", "spain", "madrid", "barcelona",
+        "italy", "milan", "rome", "ireland", "dublin", "switzerland", "zurich", "geneva",
+        "sweden", "stockholm", "poland", "warsaw", "krakow", "portugal", "lisbon",
+        "austria", "vienna", "belgium", "brussels", "denmark", "copenhagen", "norway", "oslo",
+        "finland", "helsinki", "czech", "prague", "romania", "bucharest", "greece", "athens",
+    },
+    "usa": {
+        "usa", "u.s.a", "u.s", "us", "united states", "america", "north america", "americas",
+        "new york", "san francisco", "seattle", "austin", "boston", "chicago", "los angeles",
+        "denver", "dallas", "atlanta", "miami", "tampa", "mountain view", "california", "texas",
+    },
+    "canada": {"canada", "toronto", "vancouver", "montreal", "ottawa", "calgary", "north america", "americas"},
+    "india": {"india", "bangalore", "bengaluru", "mumbai", "delhi", "hyderabad", "pune", "chennai", "gurugram", "noida", "apac"},
+    "singapore": {"singapore", "apac", "southeast asia"},
+    "australia": {"australia", "sydney", "melbourne", "brisbane", "perth", "apac"},
+}
+
+# Explicit regional lockout phrases inside job titles/snippets/locations
+REGIONAL_LOCKOUT_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
+    (
+        "usa",
+        re.compile(
+            r"\b(us[- ]only|usa[- ]only|u\.s\.?\s+only|united\s+states\s+only|"
+            r"must\s+(?:be\s+located|reside|live|be\s+based)\s+in\s+(?:the\s+)?(?:us|usa|u\.s\.?|united\s+states)|"
+            r"authorized\s+to\s+work\s+in\s+the\s+(?:us|usa|u\.s\.?|united\s+states)|"
+            r"u\.?s\.?\s+citizens?\s+only|remote,?\s+usa?|,\s*[A-Z]{2},\s*USA)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "canada",
+        re.compile(r"\b(canada[- ]only|must\s+(?:reside|be\s+based|be\s+located)\s+in\s+canada)\b", re.IGNORECASE),
+    ),
+    (
+        "uk",
+        re.compile(r"\b(uk[- ]only|u\.k\.?\s+only|united\s+kingdom\s+only|must\s+(?:reside|be\s+based)\s+in\s+the\s+uk)\b", re.IGNORECASE),
+    ),
+    (
+        "europe",
+        re.compile(
+            r"\b(eu[- ]only|europe[- ]only|european\s+union\s+only|germany[- ]only|"
+            r"must\s+(?:reside|be\s+based|be\s+located)\s+in\s+(?:the\s+)?(?:eu|europe|germany)|"
+            r"gmbh)\b|\((?:m/w/d|m/f/d|f/m/d|m/f/x|w/m/d|d/m/w|de|germany)\)",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "latam",
+        re.compile(r"\b(latam[- ]only|latin\s+america\s+only|americas[- ]only|north\s+america\s+only)\b", re.IGNORECASE),
+    ),
+    (
+        "australia",
+        re.compile(r"\b(australia[- ]only|anz[- ]only|must\s+reside\s+in\s+australia)\b", re.IGNORECASE),
+    ),
+]
+
+# Foreign country/state indicators in a job's location field (reject unless user asked for that country)
+US_STATE_LOCATION_RE = re.compile(r",\s*(?:AL|AK|AZ|AR|CA|CO|CT|DE|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY)(?:\s*,\s*(?:US|USA|United States))?$", re.IGNORECASE)
+COMPANY_LEGAL_SUFFIX_RE = re.compile(r"\b(inc|incorporated|llc|l\.l\.c|ltd|limited|corp|corporation|pjsc|fz-llc|fze|fzco|plc|gmbh|s\.a|co)\b\.?", re.IGNORECASE)
+
 # Detect whether installed python-jobspy prefers `fetch_description` (v1.2+) or `linkedin_fetch_description`
 _JOBSPY_SUPPORTS_FETCH_DESC = (
     scrape_jobs is not None and "fetch_description" in inspect.signature(scrape_jobs).parameters
@@ -488,7 +567,8 @@ def normalize_text_key(text: str) -> str:
 
 def compute_composite_hash(title: str, company: str, fallback_url: str = "") -> str:
     norm_title = normalize_text_key(title)
-    norm_company = normalize_text_key(company)
+    cleaned_company = COMPANY_LEGAL_SUFFIX_RE.sub(" ", safe_str(company))
+    norm_company = normalize_text_key(cleaned_company) or normalize_text_key(company)
     if not norm_company and fallback_url:
         norm_company = normalize_text_key(fallback_url)
     raw_key = f"{norm_title}|{norm_company}"
@@ -571,6 +651,100 @@ def contains_term(text: str, term: str) -> bool:
     return bool(re.search(f"{prefix}{escaped}{suffix}", text, re.IGNORECASE))
 
 
+def expand_profile_location_terms(profile_locations: list[str]) -> tuple[set[str], set[str], bool]:
+    """
+    Expand user-configured locations into:
+      - allowed_terms: normalized cities/countries/regions matching user's targets
+      - allowed_region_keys: high-level region keys ('uae', 'usa', 'europe', etc.)
+      - wants_remote: whether user wants worldwide/remote roles
+    """
+    allowed_terms: set[str] = set()
+    allowed_region_keys: set[str] = set()
+    wants_remote = False
+
+    for raw_loc in profile_locations:
+        low = safe_str(raw_loc).lower()
+        if not low:
+            continue
+        if is_remote_location_label(low):
+            wants_remote = True
+            continue
+        allowed_terms.add(low)
+        for region_key, aliases in REGION_ALIASES.items():
+            if low in aliases or any(re.search(rf"(?:^|\b){re.escape(a)}(?:\b|$)", low) for a in aliases if len(a) > 2):
+                allowed_region_keys.add(region_key)
+                # Add sibling country/region labels (e.g., Abu Dhabi -> UAE, Emirates, MENA, EMEA)
+                allowed_terms.update(aliases)
+
+    return allowed_terms, allowed_region_keys, wants_remote
+
+
+def is_location_eligible(job: dict[str, Any], profile_locations: list[str]) -> bool:
+    """
+    Strict geographic eligibility filter:
+      - Accepts jobs whose location matches the profile's target cities/countries/regions
+      - Accepts truly borderless Worldwide / Anywhere / plain Remote jobs when 'Remote' is configured
+      - Rejects foreign country-locked listings (e.g., 'Remote, USA', 'Austin, TX, USA',
+        'London, UK', 'Berlin, Germany (Remote)', 'US Only', 'Europe Only') unless the user
+        explicitly included that country/region in profile.locations!
+    """
+    if not profile_locations:
+        return True
+
+    allowed_terms, allowed_region_keys, wants_remote = expand_profile_location_terms(profile_locations)
+    job_loc = safe_str(job.get("location"))
+    job_loc_low = job_loc.lower()
+    title_and_snippet = f"{safe_str(job.get('title'))} {safe_str(job.get('snippet'))}"
+
+    # 1. Check explicit regional lockouts in location/title/snippet/company (e.g. "USA Only", "EU Only", "GmbH (m/f/d)")
+    check_text = f"{job_loc} {title_and_snippet} {safe_str(job.get('company'))}"
+    for region_key, lockout_re in REGIONAL_LOCKOUT_PATTERNS:
+        if region_key in allowed_region_keys:
+            continue
+        if lockout_re.search(check_text):
+            return False
+
+    # 1b. Arbeitnow is a Europe/Germany/UK/NL board — only allow its generic "Remote" jobs if user targets Europe/UK
+    source_detail_low = safe_str(job.get("source_detail")).lower()
+    url_low = safe_str(job.get("url")).lower()
+    if source_detail_low == "arbeitnow" or "arbeitnow." in url_low:
+        direct_target_hit = any(
+            (re.search(rf"(?:^|\b){re.escape(t)}(?:\b|$)", job_loc_low) if len(t) <= 2 else t in job_loc_low)
+            for t in allowed_terms
+        )
+        if not direct_target_hit and not allowed_region_keys.intersection({"europe", "uk"}):
+            return False
+
+    # 2. Check US state suffix like "Austin, TX, USA" or "Seattle, WA" unless user wants USA
+    if "usa" not in allowed_region_keys:
+        if US_STATE_LOCATION_RE.search(job_loc) or re.search(r"(?:^|\b)(usa|united states)(?:\b|$)", job_loc_low):
+            return False
+
+    # 3. Direct match with any of the profile's target cities/countries/regions
+    for term in allowed_terms:
+        if len(term) <= 2:
+            if re.search(rf"(?:^|\b){re.escape(term)}(?:\b|$)", job_loc_low):
+                return True
+        elif term in job_loc_low:
+            return True
+
+    # 4. Truly borderless/worldwide remote check (no foreign city/country attached!)
+    if wants_remote:
+        cleaned_loc = re.sub(r"\s+", " ", job_loc_low).strip(" -|/,()")
+        if not cleaned_loc or BORDERLESS_REMOTE_PATTERNS.match(cleaned_loc):
+            return True
+        # Also allow explicit multi-region remote labels that include user's broad region (e.g. "EMEA Remote")
+        if "emea" in cleaned_loc and allowed_region_keys.intersection({"uae", "saudi", "qatar", "uk", "europe"}):
+            return True
+        if ("mena" in cleaned_loc or "middle east" in cleaned_loc) and allowed_region_keys.intersection({"uae", "saudi", "qatar"}):
+            return True
+        if ("worldwide" in cleaned_loc or "anywhere" in cleaned_loc or "global" in cleaned_loc):
+            # Make sure it doesn't say "Worldwide except..." or pair with a foreign country lock
+            return True
+
+    return False
+
+
 def evaluate_and_score_job(
     job: dict[str, Any],
     profile: dict[str, Any],
@@ -587,6 +761,11 @@ def evaluate_and_score_job(
     explicit_level = safe_str(job.get("experience_level"))
 
     if not title or not safe_str(job.get("url")):
+        return False, 0.0, [], "Unspecified"
+
+    # 0. Strict geographic & remote eligibility filter
+    profile_locations = [safe_str(l) for l in (profile.get("locations") or []) if safe_str(l)]
+    if not is_location_eligible(job, profile_locations):
         return False, 0.0, [], "Unspecified"
 
     title_and_company = f"{title} {company}"
@@ -616,7 +795,6 @@ def evaluate_and_score_job(
     core_keywords = [safe_str(k) for k in (profile.get("core_keywords") or []) if safe_str(k)]
     boosted_keywords: dict[str, Any] = profile.get("boosted_keywords") or {}
     downweighted_terms: dict[str, Any] = profile.get("downweighted_terms") or {}
-    profile_locations = [safe_str(l) for l in (profile.get("locations") or []) if safe_str(l)]
 
     role_hit = False
     for role in target_roles:
@@ -732,19 +910,26 @@ def _scrape_single_jobspy_task(
     location: str,
     lookback_hours: int,
     google_time_hint: str,
+    force_remote: bool = False,
+    country_override: str | None = None,
 ) -> list[dict[str, Any]]:
-    is_remote_query = is_remote_location_label(location)
-    country_indeed = resolve_country_indeed(location)
+    is_remote_query = force_remote or is_remote_location_label(location)
+    country_indeed = country_override or resolve_country_indeed(location)
+    query_loc = "Remote" if is_remote_location_label(location) else location
     google_term = (
-        f"{role} remote jobs {google_time_hint}"
-        if is_remote_query
-        else f"{role} jobs in {location} {google_time_hint}"
+        f"{role} remote jobs in {query_loc} {google_time_hint}"
+        if (is_remote_query and query_loc != "Remote")
+        else (
+            f"{role} remote worldwide jobs {google_time_hint}"
+            if is_remote_query
+            else f"{role} jobs in {query_loc} {google_time_hint}"
+        )
     )
 
     kwargs: dict[str, Any] = {
         "site_name": [site],
         "search_term": role,
-        "location": "Remote" if is_remote_query else location,
+        "location": query_loc,
         "results_wanted": JOBSPY_RESULTS_WANTED,
         "hours_old": lookback_hours,
         "country_indeed": country_indeed,
@@ -831,6 +1016,29 @@ def fetch_jobspy_for_profile(
 
     # Collapse redundant synonyms like "UAE" + "United Arab Emirates"
     query_locations = deduplicate_query_locations(raw_locations)
+    non_remote_locs = [l for l in query_locations if not is_remote_location_label(l)]
+    wants_remote = any(is_remote_location_label(l) for l in query_locations)
+    _, allowed_region_keys, _ = expand_profile_location_terms(raw_locations)
+
+    # Build accurate (location, force_remote, country_override) targets:
+    # Avoid querying Indeed USA for "Remote" when user is targeting non-US regions (e.g. UAE)!
+    jobspy_loc_targets: list[tuple[str, bool, str | None]] = []
+    for loc in non_remote_locs:
+        jobspy_loc_targets.append((loc, False, None))
+    if wants_remote:
+        if non_remote_locs:
+            # Query Remote roles scoped to each target country (e.g. Remote in United Arab Emirates)
+            seen_countries: set[str] = set()
+            for loc in non_remote_locs:
+                c = resolve_country_indeed(loc)
+                if c not in seen_countries:
+                    seen_countries.add(c)
+                    jobspy_loc_targets.append((c, True, c))
+        elif "usa" in allowed_region_keys:
+            jobspy_loc_targets.append(("Remote", True, "USA"))
+        else:
+            jobspy_loc_targets.append(("Worldwide", True, "USA"))
+
     sites = ["indeed", "linkedin", "google"]
     lookback_hours = sync_window["lookback_hours"]
     google_time_hint = sync_window["google_time_hint"]
@@ -842,14 +1050,14 @@ def fetch_jobspy_for_profile(
     def run_site_queue(site_name: str) -> list[dict[str, Any]]:
         nonlocal google_empty_streak, google_disabled
         site_results: list[dict[str, Any]] = []
-        site_tasks = [(role, loc) for role in roles for loc in query_locations]
+        site_tasks = [(role, loc, f_rem, c_ov) for role in roles for (loc, f_rem, c_ov) in jobspy_loc_targets]
 
         # Run Indeed concurrently (fast & resilient), LinkedIn gently (avoids 429 bursts), Google with circuit breaker
         if site_name == "indeed":
             with ThreadPoolExecutor(max_workers=max(1, JOBSPY_WORKERS)) as indeed_pool:
                 futs = [
-                    indeed_pool.submit(_scrape_single_jobspy_task, "indeed", role, loc, lookback_hours, google_time_hint)
-                    for role, loc in site_tasks
+                    indeed_pool.submit(_scrape_single_jobspy_task, "indeed", role, loc, lookback_hours, google_time_hint, f_rem, c_ov)
+                    for role, loc, f_rem, c_ov in site_tasks
                 ]
                 for fut in as_completed(futs):
                     try:
@@ -862,8 +1070,8 @@ def fetch_jobspy_for_profile(
             # Limit LinkedIn concurrency to 2 workers to reduce 429 rate-limiting on GitHub runners
             with ThreadPoolExecutor(max_workers=2) as li_pool:
                 futs = [
-                    li_pool.submit(_scrape_single_jobspy_task, "linkedin", role, loc, lookback_hours, google_time_hint)
-                    for role, loc in site_tasks
+                    li_pool.submit(_scrape_single_jobspy_task, "linkedin", role, loc, lookback_hours, google_time_hint, f_rem, c_ov)
+                    for role, loc, f_rem, c_ov in site_tasks
                 ]
                 for fut in as_completed(futs):
                     try:
@@ -873,10 +1081,10 @@ def fetch_jobspy_for_profile(
             return site_results
 
         # Google Jobs: circuit-break after 4 consecutive empty queries so blocked datacenter IPs don't waste time
-        for role, loc in site_tasks:
+        for role, loc, f_rem, c_ov in site_tasks:
             if google_disabled:
                 break
-            batch = _scrape_single_jobspy_task("google", role, loc, lookback_hours, google_time_hint)
+            batch = _scrape_single_jobspy_task("google", role, loc, lookback_hours, google_time_hint, f_rem, c_ov)
             if batch:
                 google_empty_streak = 0
                 site_results.extend(batch)
@@ -887,7 +1095,7 @@ def fetch_jobspy_for_profile(
                     logger.info("JobSpy [google] returned 0 results 4x in a row; skipping remaining Google queries for this run.")
         return site_results
 
-    total_tasks = len(roles) * len(query_locations) * len(sites)
+    total_tasks = len(roles) * len(jobspy_loc_targets) * len(sites)
     logger.info(
         "JobSpy starting up to %d queries across [indeed, linkedin, google] (hours_old=%d, mode=%s) for profile '%s'",
         total_tasks,
@@ -1284,26 +1492,7 @@ def fetch_all_remote_feeds(max_lookback_hours: int) -> list[dict[str, Any]]:
 
 
 def remote_job_matches_profile_location(job: dict[str, Any], profile_locations: list[str]) -> bool:
-    if not profile_locations:
-        return True
-    wants_remote = any(is_remote_location_label(loc) for loc in profile_locations)
-    job_loc_low = safe_str(job.get("location")).lower()
-
-    for pl in profile_locations:
-        pl_low = pl.strip().lower()
-        if pl_low and pl_low in job_loc_low:
-            return True
-
-    if wants_remote and job.get("is_remote"):
-        us_only = bool(re.search(r"\b(usa only|us only|united states only)\b", job_loc_low))
-        user_wants_us = any(
-            re.search(r"\b(us|usa|united states|america)\b", pl.lower()) for pl in profile_locations
-        )
-        if us_only and not user_wants_us:
-            return False
-        return True
-
-    return False
+    return is_location_eligible(job, profile_locations)
 
 
 # ---------------------------------------------------------------------------
@@ -1444,7 +1633,7 @@ def run_fetch(
 
         candidate_batches: list[tuple[list[dict[str, Any]], bool]] = [
             (jobspy_jobs, False),
-            (ddg_jobs, False),
+            (ddg_jobs, True),
         ]
 
         if not skip_remote and remote_feed_jobs:

@@ -226,6 +226,7 @@
             <div>
               <div class="flex items-center gap-2 flex-wrap">
                 <h2 id="customizer-profile-title" class="text-base font-bold text-slate-900">Profile Criteria</h2>
+                <span id="customizer-owner-badge" class="hidden text-xs px-2 py-0.5 rounded-full font-semibold"></span>
                 <span id="customizer-resume-badge" class="hidden text-xs px-2 py-0.5 rounded-full bg-slate-200/80 text-slate-700 font-medium"></span>
                 <span id="customizer-unsaved-badge" class="hidden text-xs px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-semibold">Unsaved changes</span>
               </div>
@@ -235,6 +236,16 @@
         </div>
 
         <div class="flex items-center gap-2 flex-wrap">
+          <button
+            id="btn-claim-ownership"
+            type="button"
+            class="hidden px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold shadow-xs transition"
+          >Claim Ownership (This Browser)</button>
+          <button
+            id="btn-unlock-ownership"
+            type="button"
+            class="hidden px-3 py-1.5 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-semibold transition"
+          >Unlock with Owner PIN</button>
           <button
             id="btn-reupload-resume"
             type="button"
@@ -256,6 +267,11 @@
             <span>Save Profile Criteria</span>
           </button>
         </div>
+      </div>
+
+      <!-- Read-Only Lock Notice Banner -->
+      <div id="customizer-lock-banner" class="hidden px-5 py-2.5 bg-amber-50/90 border-b border-amber-200 text-xs text-amber-900 flex flex-wrap items-center justify-between gap-2">
+        <span id="customizer-lock-message">Read-only mode: only the profile owner can update criteria. You can still use all filters freely.</span>
       </div>
 
       <!-- Editable Controls Body -->
@@ -432,29 +448,71 @@
           <option value="all">All Profiles</option>
         </select>
 
-        <!-- Source Filter -->
-        <select id="filter-source" aria-label="Filter by Source" class="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 focus:border-brand-500 outline-none">
-          <option value="all">All Sources</option>
-          <option value="LinkedIn Jobs">LinkedIn Jobs</option>
-          <option value="LinkedIn Posts">LinkedIn Posts</option>
-          <option value="Indeed">Indeed</option>
-          <option value="Google Jobs">Google Jobs</option>
-          <option value="Remote Boards">Remote Boards</option>
-        </select>
+        <!-- Source Multi-Select Dropdown -->
+        <div class="relative" data-ms-root="source">
+          <button
+            id="ms-btn-source"
+            type="button"
+            data-ms-toggle="source"
+            class="w-full flex items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 hover:bg-slate-50 focus:border-brand-500 outline-none"
+          >
+            <span id="ms-label-source" class="truncate">All Sources</span>
+            <svg class="w-4 h-4 text-slate-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+          </button>
+          <div id="ms-menu-source" class="hidden absolute left-0 right-0 sm:w-60 mt-1.5 z-40 rounded-xl border border-slate-200 bg-white shadow-lg p-2 space-y-1">
+            <div class="flex items-center justify-between px-2 py-1 border-b border-slate-100 text-[11px]">
+              <span class="font-semibold text-slate-500 uppercase">Sources</span>
+              <button type="button" data-ms-clear="source" class="font-semibold text-brand-600 hover:underline">Clear</button>
+            </div>
+            <div id="ms-options-source" class="max-h-56 overflow-y-auto scrollbar-thin space-y-0.5"></div>
+          </div>
+        </div>
 
-        <!-- Location Filter -->
-        <select id="filter-location" aria-label="Filter by Location" class="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 focus:border-brand-500 outline-none">
-          <option value="all">All Locations</option>
-          <option value="__remote__">Remote Only</option>
-        </select>
+        <!-- Location Multi-Select Dropdown -->
+        <div class="relative" data-ms-root="location">
+          <button
+            id="ms-btn-location"
+            type="button"
+            data-ms-toggle="location"
+            class="w-full flex items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 hover:bg-slate-50 focus:border-brand-500 outline-none"
+          >
+            <span id="ms-label-location" class="truncate">All Locations</span>
+            <svg class="w-4 h-4 text-slate-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+          </button>
+          <div id="ms-menu-location" class="hidden absolute left-0 sm:right-0 sm:left-auto w-full sm:w-72 mt-1.5 z-40 rounded-xl border border-slate-200 bg-white shadow-lg p-2 space-y-1.5">
+            <div class="flex items-center justify-between px-2 py-1 border-b border-slate-100 text-[11px]">
+              <span class="font-semibold text-slate-500 uppercase">Locations</span>
+              <button type="button" data-ms-clear="location" class="font-semibold text-brand-600 hover:underline">Clear</button>
+            </div>
+            <input
+              id="ms-search-location"
+              type="search"
+              placeholder="Filter locations…"
+              class="w-full rounded-md border border-slate-200 px-2.5 py-1 text-xs focus:border-brand-500 outline-none"
+            />
+            <div id="ms-options-location" class="max-h-60 overflow-y-auto scrollbar-thin space-y-0.5"></div>
+          </div>
+        </div>
 
-        <!-- Relevance Status Filter -->
-        <select id="filter-status" aria-label="Filter by Relevance Status" class="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 focus:border-brand-500 outline-none">
-          <option value="all">All Statuses</option>
-          <option value="unrated">Unrated</option>
-          <option value="relevant">👍 Relevant</option>
-          <option value="not_relevant">👎 Not Relevant</option>
-        </select>
+        <!-- Relevance Status Multi-Select Dropdown -->
+        <div class="relative" data-ms-root="status">
+          <button
+            id="ms-btn-status"
+            type="button"
+            data-ms-toggle="status"
+            class="w-full flex items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 hover:bg-slate-50 focus:border-brand-500 outline-none"
+          >
+            <span id="ms-label-status" class="truncate">All Statuses</span>
+            <svg class="w-4 h-4 text-slate-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+          </button>
+          <div id="ms-menu-status" class="hidden absolute right-0 w-full sm:w-56 mt-1.5 z-40 rounded-xl border border-slate-200 bg-white shadow-lg p-2 space-y-1">
+            <div class="flex items-center justify-between px-2 py-1 border-b border-slate-100 text-[11px]">
+              <span class="font-semibold text-slate-500 uppercase">Relevance Status</span>
+              <button type="button" data-ms-clear="status" class="font-semibold text-brand-600 hover:underline">Clear</button>
+            </div>
+            <div id="ms-options-status" class="max-h-56 overflow-y-auto scrollbar-thin space-y-0.5"></div>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -566,15 +624,27 @@
       </div>
 
       <div class="p-6 space-y-5 max-h-[80vh] overflow-y-auto">
-        <!-- Profile Name -->
-        <div class="space-y-1">
-          <label for="new-profile-name" class="block text-xs font-semibold text-slate-700">Profile Name</label>
-          <input
-            id="new-profile-name"
-            type="text"
-            placeholder="e.g., Wife's Profile, Primary Profile, Product Roles…"
-            class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 outline-none"
-          />
+        <!-- Profile Name & Optional Owner PIN -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div class="space-y-1">
+            <label for="new-profile-name" class="block text-xs font-semibold text-slate-700">Profile Name</label>
+            <input
+              id="new-profile-name"
+              type="text"
+              placeholder="e.g., Wife's Profile, Primary Profile…"
+              class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 outline-none"
+            />
+          </div>
+          <div class="space-y-1">
+            <label for="new-profile-owner-pin" class="block text-xs font-semibold text-slate-700">Owner PIN (optional, for editing on other devices)</label>
+            <input
+              id="new-profile-owner-pin"
+              type="password"
+              autocomplete="new-password"
+              placeholder="Optional PIN (this browser is auto-authorized via cookie)"
+              class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 outline-none"
+            />
+          </div>
         </div>
 
         <!-- Drag & Drop Resume Zone -->
