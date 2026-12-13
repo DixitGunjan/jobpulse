@@ -1,12 +1,12 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-13T17:27:05Z",
+  "updated_at": "2026-12-13T18:01:24Z",
   "profiles": [
     {
       "id": "prof_mxm48wio_6zcj85",
       "name": "Konika",
       "created_at": "2026-12-13T17:26:56Z",
-      "updated_at": "2026-12-13T17:27:04Z",
+      "updated_at": "2026-12-13T18:01:24Z",
       "resume_filename": "Konika_Braswal.pdf",
       "summary": "Senior Software Engineer with strong expertise in full-stack development, Java Spring Boot microservices, React.js, Node.js, and AWS cloud-native architectures within enterprise banking and Open Banking platforms. Proven track record in delivering high-throughput payment and digital identity systems, CI/CD automation, and LLM/MCP workflow integrations.",
       "target_roles": [
@@ -57,7 +57,9 @@
       ],
       "boosted_keywords": {},
       "negative_keywords": [],
-      "downweighted_terms": {}
+      "downweighted_terms": {},
+      "owner_id": "own_84dae28bff9e4892",
+      "owner_pin_hash": "03ac674216f3e15c761ee1a5e255f067953623c8b388b4459e13f978d7c846f4"
     }
   ]
 }
