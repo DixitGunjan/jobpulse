@@ -81,6 +81,7 @@ DAILY_LOOKBACK_HOURS = int(os.getenv("DAILY_LOOKBACK_HOURS", "24"))       # 24 h
 JOBSPY_RESULTS_WANTED = int(os.getenv("JOBSPY_RESULTS_WANTED", "100"))
 JOBSPY_WORKERS = int(os.getenv("JOBSPY_WORKERS", "6"))
 DDG_MAX_RESULTS = int(os.getenv("DDG_MAX_RESULTS", "50"))
+DDG_MAX_SECONDS_PER_PROFILE = int(os.getenv("DDG_MAX_SECONDS_PER_PROFILE", "75"))
 ARBEITNOW_MAX_PAGES = int(os.getenv("ARBEITNOW_MAX_PAGES", "8"))
 
 HTTP_HEADERS = {
@@ -912,12 +913,12 @@ def build_linkedin_post_queries(profile: dict[str, Any]) -> list[tuple[str, str]
 
     for role in roles:
         for loc_clause, loc_hint in loc_groups:
-            add_query(f'{site_clause} ("hiring" OR "looking for") "{role}" {loc_clause}', loc_hint)
+            add_query(f"{site_clause} hiring {role} {loc_clause}", loc_hint)
 
     if core_keywords and len(roles) <= 2:
-        top_kws = " ".join(f'"{kw}"' for kw in core_keywords[:2])
+        top_kws = " ".join(core_keywords[:2])
         for loc_clause, loc_hint in loc_groups:
-            add_query(f'{site_clause} "hiring" {top_kws} {loc_clause}', loc_hint)
+            add_query(f"{site_clause} hiring {top_kws} {loc_clause}", loc_hint)
 
     return queries
 
@@ -961,27 +962,42 @@ def fetch_linkedin_posts_for_profile(
 
     timelimit = sync_window["ddg_timelimit"]
     logger.info(
-        "DDG LinkedIn Posts starting %d consolidated queries (timelimit=%s) for profile '%s'",
+        "DDG LinkedIn Posts starting %d consolidated queries (timelimit=%s, budget=%ds) for profile '%s'",
         len(queries),
         timelimit,
+        DDG_MAX_SECONDS_PER_PROFILE,
         profile.get("name"),
     )
 
     results: list[dict[str, Any]] = []
     t0 = time.monotonic()
-    consecutive_failures = 0
+    consecutive_errors = 0
 
     for query, loc_hint in queries:
+        if (time.monotonic() - t0) >= DDG_MAX_SECONDS_PER_PROFILE:
+            logger.info(
+                "DDG LinkedIn Posts reached %ds time budget for profile '%s'; finishing with %d posts.",
+                DDG_MAX_SECONDS_PER_PROFILE,
+                profile.get("name"),
+                len(results),
+            )
+            break
+
         try:
             hits = run_ddg_query(query, max_results=DDG_MAX_RESULTS, timelimit=timelimit)
-            consecutive_failures = 0
+            consecutive_errors = 0
         except Exception as exc:
-            consecutive_failures += 1
-            logger.warning("DDG query failed (%s): %s", query, exc)
-            if consecutive_failures >= 4:
-                logger.warning("Stopping DDG LinkedIn Posts early after 4 consecutive rate-limit/errors.")
+            # ddgs v9 raises DDGSException("No results found.") for empty result sets — not a failure
+            if "no results" in str(exc).lower():
+                consecutive_errors = 0
+                polite_sleep(0.2, 0.45)
+                continue
+            consecutive_errors += 1
+            logger.warning("DDG query error (%s): %s", query, exc)
+            if consecutive_errors >= 4:
+                logger.warning("Stopping DDG LinkedIn Posts early after 4 consecutive network/rate errors.")
                 break
-            polite_sleep(1.5, 2.5)
+            polite_sleep(1.0, 1.8)
             continue
 
         for item in hits:
@@ -1010,7 +1026,7 @@ def fetch_linkedin_posts_for_profile(
                     "snippet": body,
                 }
             )
-        polite_sleep(0.5, 1.1)
+        polite_sleep(0.35, 0.75)
 
     logger.info(
         "DDG collected %d raw LinkedIn posts for profile '%s' in %.1fs.",
