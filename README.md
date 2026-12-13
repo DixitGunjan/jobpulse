@@ -4,6 +4,8 @@ A 100% free, serverless, multi-profile job search aggregator hosted on **GitHub 
 
 All application data — candidate profiles, search criteria, fetched jobs, permanent deduplication history, and learned relevance preferences — is stored exclusively as JSON inside this GitHub repository (`data/profiles.json`, `data/jobs.json`, `data/seen_jobs.json`).
 
+> **Infrastructure & Operations Reference:** See [`INFRA_HANDBOOK.md`](./INFRA_HANDBOOK.md) for the living architecture diagram, data schemas, scraper pipeline & rate-limit details, security/threat model, runbook, and full functional changelog.
+
 ---
 
 ## Architecture Overview
