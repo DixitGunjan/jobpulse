@@ -1,10 +1,13 @@
 {
   "schema_version": 1,
-  "last_synced_at": "2026-12-13T17:27:42Z",
+  "last_synced_at": "2026-12-13T18:00:54Z",
   "sync_stats": {
-    "last_run_new_jobs": 529,
-    "last_run_skipped_duplicates": 664,
-    "last_run_filtered_out": 491
+    "last_run_new_jobs": 0,
+    "last_run_skipped_duplicates": 31,
+    "last_run_filtered_out": 103,
+    "profile_sync_modes": {
+      "Konika": "daily_24h"
+    }
   },
   "jobs_by_date": {
     "2026-12-13": [
