@@ -79,9 +79,10 @@ DEFAULT_TZ = os.getenv("JOB_FETCH_TZ", "Asia/Dubai")
 INITIAL_LOOKBACK_HOURS = int(os.getenv("INITIAL_LOOKBACK_HOURS", "720"))  # 30 days on first run
 DAILY_LOOKBACK_HOURS = int(os.getenv("DAILY_LOOKBACK_HOURS", "24"))       # 24 hours on subsequent runs
 JOBSPY_RESULTS_WANTED = int(os.getenv("JOBSPY_RESULTS_WANTED", "100"))
-JOBSPY_WORKERS = int(os.getenv("JOBSPY_WORKERS", "6"))
+JOBSPY_WORKERS = int(os.getenv("JOBSPY_WORKERS", "4"))
+DDG_BACKEND = os.getenv("DDG_BACKEND", "yahoo,duckduckgo")
 DDG_MAX_RESULTS = int(os.getenv("DDG_MAX_RESULTS", "50"))
-DDG_MAX_SECONDS_PER_PROFILE = int(os.getenv("DDG_MAX_SECONDS_PER_PROFILE", "75"))
+DDG_MAX_SECONDS_PER_PROFILE = int(os.getenv("DDG_MAX_SECONDS_PER_PROFILE", "60"))
 ARBEITNOW_MAX_PAGES = int(os.getenv("ARBEITNOW_MAX_PAGES", "8"))
 
 HTTP_HEADERS = {
@@ -252,6 +253,9 @@ logging.basicConfig(
     datefmt="%Y-%m-%d %H:%M:%S",
 )
 logger = logging.getLogger("job_fetcher")
+# Silence verbose per-request HTTP debug logs from search libraries
+for _noisy_logger in ("primp", "ddgs", "httpx", "urllib3"):
+    logging.getLogger(_noisy_logger).setLevel(logging.WARNING)
 
 
 # ---------------------------------------------------------------------------
@@ -827,15 +831,66 @@ def fetch_jobspy_for_profile(
 
     # Collapse redundant synonyms like "UAE" + "United Arab Emirates"
     query_locations = deduplicate_query_locations(raw_locations)
-    sites = ["linkedin", "indeed", "google"]
+    sites = ["indeed", "linkedin", "google"]
     lookback_hours = sync_window["lookback_hours"]
     google_time_hint = sync_window["google_time_hint"]
 
-    tasks = [(site, role, loc) for role in roles for loc in query_locations for site in sites]
+    # Track consecutive empty responses on Google Jobs (often blocked on cloud runner IPs)
+    google_empty_streak = 0
+    google_disabled = False
+
+    def run_site_queue(site_name: str) -> list[dict[str, Any]]:
+        nonlocal google_empty_streak, google_disabled
+        site_results: list[dict[str, Any]] = []
+        site_tasks = [(role, loc) for role in roles for loc in query_locations]
+
+        # Run Indeed concurrently (fast & resilient), LinkedIn gently (avoids 429 bursts), Google with circuit breaker
+        if site_name == "indeed":
+            with ThreadPoolExecutor(max_workers=max(1, JOBSPY_WORKERS)) as indeed_pool:
+                futs = [
+                    indeed_pool.submit(_scrape_single_jobspy_task, "indeed", role, loc, lookback_hours, google_time_hint)
+                    for role, loc in site_tasks
+                ]
+                for fut in as_completed(futs):
+                    try:
+                        site_results.extend(fut.result())
+                    except Exception as exc:
+                        logger.warning("JobSpy [indeed] worker exception: %s", exc)
+            return site_results
+
+        if site_name == "linkedin":
+            # Limit LinkedIn concurrency to 2 workers to reduce 429 rate-limiting on GitHub runners
+            with ThreadPoolExecutor(max_workers=2) as li_pool:
+                futs = [
+                    li_pool.submit(_scrape_single_jobspy_task, "linkedin", role, loc, lookback_hours, google_time_hint)
+                    for role, loc in site_tasks
+                ]
+                for fut in as_completed(futs):
+                    try:
+                        site_results.extend(fut.result())
+                    except Exception as exc:
+                        logger.warning("JobSpy [linkedin] worker exception: %s", exc)
+            return site_results
+
+        # Google Jobs: circuit-break after 4 consecutive empty queries so blocked datacenter IPs don't waste time
+        for role, loc in site_tasks:
+            if google_disabled:
+                break
+            batch = _scrape_single_jobspy_task("google", role, loc, lookback_hours, google_time_hint)
+            if batch:
+                google_empty_streak = 0
+                site_results.extend(batch)
+            else:
+                google_empty_streak += 1
+                if google_empty_streak >= 4:
+                    google_disabled = True
+                    logger.info("JobSpy [google] returned 0 results 4x in a row; skipping remaining Google queries for this run.")
+        return site_results
+
+    total_tasks = len(roles) * len(query_locations) * len(sites)
     logger.info(
-        "JobSpy starting %d concurrent queries (workers=%d, hours_old=%d, mode=%s) for profile '%s'",
-        len(tasks),
-        JOBSPY_WORKERS,
+        "JobSpy starting up to %d queries across [indeed, linkedin, google] (hours_old=%d, mode=%s) for profile '%s'",
+        total_tasks,
         lookback_hours,
         sync_window["mode"],
         profile.get("name"),
@@ -843,16 +898,13 @@ def fetch_jobspy_for_profile(
 
     results: list[dict[str, Any]] = []
     t0 = time.monotonic()
-    with ThreadPoolExecutor(max_workers=max(1, JOBSPY_WORKERS)) as pool:
-        futures = [
-            pool.submit(_scrape_single_jobspy_task, site, role, loc, lookback_hours, google_time_hint)
-            for site, role, loc in tasks
-        ]
-        for fut in as_completed(futures):
+    with ThreadPoolExecutor(max_workers=3) as site_pool:
+        site_futs = [site_pool.submit(run_site_queue, s) for s in sites]
+        for fut in as_completed(site_futs):
             try:
                 results.extend(fut.result())
             except Exception as exc:
-                logger.warning("JobSpy worker exception: %s", exc)
+                logger.warning("JobSpy site pool exception: %s", exc)
 
     logger.info(
         "JobSpy collected %d raw items for profile '%s' in %.1fs.",
@@ -942,9 +994,12 @@ def run_ddg_query(query: str, max_results: int, timelimit: str) -> list[dict[str
         return []
     with DDGS() as ddgs:
         try:
-            res = ddgs.text(query, max_results=max_results, timelimit=timelimit)
+            res = ddgs.text(query, max_results=max_results, timelimit=timelimit, backend=DDG_BACKEND)
         except TypeError:
-            res = ddgs.text(keywords=query, max_results=max_results, timelimit=timelimit)
+            try:
+                res = ddgs.text(query, max_results=max_results, timelimit=timelimit)
+            except TypeError:
+                res = ddgs.text(keywords=query, max_results=max_results, timelimit=timelimit)
         return list(res or [])
 
 
