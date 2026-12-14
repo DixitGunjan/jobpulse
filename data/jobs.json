@@ -882,8 +882,8 @@
         "relevance_score": 30,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
-        "applied": false,
-        "applied_at": null
+        "applied": true,
+        "applied_at": "2026-12-14T15:04:36Z"
       },
       {
         "id": "job_b36a67bde4bad386",
