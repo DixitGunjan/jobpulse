@@ -449,11 +449,20 @@ def resolve_profile_sync_window(
         hours = override_hours
         mode = f"custom_{hours}h"
     else:
-        has_synced_before = bool(profile_seen_entry.get("last_synced_at")) or bool(
-            profile_seen_entry.get("urls")
-        )
+        last_synced_raw = safe_str(profile_seen_entry.get("last_synced_at"))
+        has_synced_before = bool(last_synced_raw) or bool(profile_seen_entry.get("urls"))
         if has_synced_before:
             hours = DAILY_LOOKBACK_HOURS
+            # Auto-expand lookback if a scheduled run was skipped/delayed (gap-proof, capped at 7d)
+            if last_synced_raw:
+                try:
+                    last_dt = datetime.fromisoformat(last_synced_raw.replace("Z", "+00:00"))
+                    if last_dt.tzinfo is None:
+                        last_dt = last_dt.replace(tzinfo=timezone.utc)
+                    elapsed_h = int(((now_utc() - last_dt).total_seconds() + 3599) // 3600) + 2
+                    hours = max(DAILY_LOOKBACK_HOURS, min(168, elapsed_h))
+                except Exception:
+                    hours = DAILY_LOOKBACK_HOURS
             mode = f"daily_{hours}h"
         else:
             hours = INITIAL_LOOKBACK_HOURS

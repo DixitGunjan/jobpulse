@@ -5,7 +5,7 @@
 - **Repository:** `https://github.com/DixitGunjan/jobpulse` (Branch: `main`)
 - **Production URL (GitHub Pages):** `https://dixitgunjan.github.io/jobpulse/`
 - **Runtime Cost:** \$0 / month (GitHub Pages + GitHub Actions Free Tier + Gemini Free Tier + Public Job APIs)
-- **Last Updated:** `2026-12-13`
+- **Last Updated:** `2026-12-14`
 
 ---
 
@@ -17,7 +17,7 @@ flowchart LR
     Gemini["Gemini API<br/>(Dynamic High -> Low Fallback)"]
     GHAPI["GitHub REST API<br/>(Contents, Blobs, Actions)"]
     Repo["GitHub Repo: DixitGunjan/jobpulse<br/>(data/profiles.json, jobs.json, seen_jobs.json)"]
-    GHA["GitHub Actions Runner<br/>(daily_job_fetch.yml: 04:00 UTC + dispatch)"]
+    GHA["GitHub Actions Runner<br/>(daily_job_fetch.yml: 04:17 & 12:37 UTC + dispatch)"]
     Scraper["Python Scraper<br/>(scripts/fetch_jobs.py)"]
     Sources["Job Sources<br/>(LinkedIn Guest API, Indeed, Google,<br/>DDGS LinkedIn Posts, Remotive, WWR,<br/>Himalayas, Jobicy, Arbeitnow)"]
 
@@ -36,7 +36,7 @@ flowchart LR
 |---|---|---|
 | **Web Frontend** | `index.html`, `app.js` | Responsive Tailwind CSS + Vanilla JS SPA hosted on GitHub Pages. No build step. |
 | **Multi-Source Scraper** | `scripts/fetch_jobs.py`, `requirements.txt` | Incremental concurrent job fetcher, deduplicator, location/relevance filter, and adaptive scorer. |
-| **Daily Automation** | `.github/workflows/daily_job_fetch.yml` | Scheduled daily at `04:00 UTC` (`08:00 AM Asia/Dubai`) and on-demand via `workflow_dispatch`, with lossless JSON conflict merge. |
+| **Daily Automation** | `.github/workflows/daily_job_fetch.yml` | Scheduled twice daily off-minute at `04:17 UTC` (`08:17 AM Asia/Dubai`) and `12:37 UTC` (`04:37 PM Asia/Dubai`) + `workflow_dispatch`, with lossless JSON conflict merge. |
 | **Local Runner** | `run_local.sh` | Single-command local setup: selects Python `3.11`–`3.13`, manages `.venv`, installs deps, runs scraper and/or no-cache local HTTP server. |
 | **State Files** | `data/profiles.json`, `data/jobs.json`, `data/seen_jobs.json` | 100% of application state persisted strictly in GitHub (no database, no `localStorage` for jobs/profiles). |
 
@@ -55,7 +55,7 @@ flowchart LR
 ### 2.2 GitHub Actions (Backend Automation)
 - **Workflow:** `.github/workflows/daily_job_fetch.yml` (`Daily Job Fetch`)
 - **Triggers:**
-  - `schedule`: `cron: '0 4 * * *'` (08:00 AM UAE time)
+  - `schedule`: `cron: '17 4 * * *'` (`08:17 AM UAE`) and `cron: '37 12 * * *'` (`04:37 PM UAE`) — off-minute dual slots avoid GitHub Actions' `:00` top-of-the-hour cron drop spikes and provide automatic same-day redundancy.
   - `workflow_dispatch`: accepts optional `profile` and `lookback_hours` inputs (used by the UI **Sync Now** button)
 - **Permissions:** `contents: write` via built-in `GITHUB_TOKEN` (no repository secrets required).
 - **Concurrency:** Group `daily-job-fetch` with `cancel-in-progress: false` (queues overlapping syncs cleanly).
@@ -172,7 +172,7 @@ Permanent deduplication & incremental sync watermark index (never pruned even if
 
 ### 4.1 Incremental Lookback Window
 - **First sync for a profile** (or any brand-new `(role, location)` pair added later): **30 days (`720h`)**, DDG `timelimit="m"`, Google hint `"past month"`.
-- **Every subsequent sync** for already-indexed pairs: **24 hours (`24h`)**, DDG `timelimit="d"`, Google hint `"since yesterday"`, Arbeitnow stops early once postings are older than 24h.
+- **Every subsequent sync** for already-indexed pairs: **24 hours (`24h`)** dynamically expanded to `min(168h, elapsed_hours_since_last_sync + 2h)` if a previous scheduled run was ever delayed/dropped (gap-proof!), DDG `timelimit="d"` (or `"w"` if gap > 24h), Google hint `"since yesterday"`, Arbeitnow stops early once postings are older than the window.
 - Overrideable via `--lookback-hours <N>` or GitHub Actions `lookback_hours` input.
 
 ### 4.2 Multi-Source Fetchers & Resilience
@@ -279,4 +279,5 @@ Permanent deduplication & incremental sync watermark index (never pruned even if
 | 2026-12-13 | `1dbe544` | Added per-query watermark index (`query_watermarks`) in `seen_jobs.json`, strict domain-specific role/skill relevance gate + Unicode NFKC normalization (eliminating non-software trades like HVAC/Piping/Civil), and borderless-worldwide default when `locations` is empty. |
 | 2026-12-13 | `83211af` | Added **indexed pagination** (`20`/`30`/`50`/`All` per page), **`Applied` tick box** persisted to GitHub (`Hide Applied` + Status filter + counter), resilient direct **LinkedIn Guest API** with `429` exponential backoff + country-first ordering + `90s` budget, fixed DDG backends (`brave,startpage,yahoo,duckduckgo`), added **Himalayas** & **Jobicy** APIs, and added **lossless JSON merge** to `daily_job_fetch.yml`. |
 | 2026-12-13 | `3102ce5` | Reordered homepage to show collapsible **3-Step Quick-Start Guide** first, followed by **Select Profile** (`All Profiles`, profile tabs, and clickable Profile Overview Cards). |
-| 2026-12-13 | *(this commit)* | Created living `INFRA_HANDBOOK.md` documenting full architecture, schemas, scraper pipeline, security/threat model, runbook, and changelog. |
+| 2026-12-13 | `1ca9412` | Created living `INFRA_HANDBOOK.md` documenting full architecture, schemas, scraper pipeline, security/threat model, runbook, and changelog. |
+| 2026-12-14 | *(this commit)* | Switched GitHub Actions schedule from `:00` (`0 4 * * *`, dropped under top-of-the-hour load) to dual off-minute slots (`17 4 * * *` = 08:17 AM UAE and `37 12 * * *` = 04:37 PM UAE) and made incremental lookback gap-proof (`max(24h, elapsed_since_last_sync + 2h)` capped at 168h). |

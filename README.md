@@ -14,7 +14,7 @@ All application data — candidate profiles, search criteria, fetched jobs, perm
 |---|---|---|
 | **Frontend SPA** | `index.html`, `app.js` | Responsive Tailwind CSS + Vanilla JS web app hosted on GitHub Pages. Parses `.pdf` / `.docx` resumes in-browser (`pdf.js` & `mammoth.js`), calls Gemini 2.5 Flash, commits changes via GitHub Contents API, and triggers/polls GitHub Actions on demand. |
 | **Daily Scraper** | `scripts/fetch_jobs.py`, `requirements.txt` | Fetches jobs with no artificial result cap from LinkedIn Jobs, Indeed, Google Jobs (`python-jobspy`), LinkedIn Hiring Posts (`ddgs`), Remotive API, Arbeitnow API, and WeWorkRemotely RSS. |
-| **Automation** | `.github/workflows/daily_job_fetch.yml` | Runs daily at **08:00 AM UAE time (`0 4 * * *` UTC)** and on-demand via `workflow_dispatch` ("Sync Now" button). |
+| **Automation** | `.github/workflows/daily_job_fetch.yml` | Runs twice daily off-minute at **08:17 AM & 04:37 PM UAE time (`17 4 * * *` & `37 12 * * *` UTC)** and on-demand via `workflow_dispatch` ("Sync Now" button). |
 | **GitHub Data Store** | `data/profiles.json` | Multi-profile search criteria, custom target locations, experience levels, and learned boosted/negative keywords. |
 | **GitHub Data Store** | `data/jobs.json` | Active jobs strictly grouped by date fetched (`YYYY-MM-DD`) descending, with `relevance_status` (`unrated`, `relevant`, `not_relevant`). |
 | **Deduplication Ledger** | `data/seen_jobs.json` | Permanent per-profile ledger of normalized URLs and `(normalized_title \| normalized_company)` SHA-256 hashes so no job is ever repeated across days. |

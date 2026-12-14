@@ -2,8 +2,10 @@ name: Daily Job Fetch
 
 on:
   schedule:
-    # Runs daily at 04:00 UTC (08:00 AM UAE / Asia/Dubai time)
-    - cron: '0 4 * * *'
+    # Off-minute dual daily schedule avoids GitHub Actions' :00 top-of-the-hour queue drops:
+    # 04:17 UTC (08:17 AM UAE) + 12:37 UTC (04:37 PM UAE backup & afternoon refresh)
+    - cron: '17 4 * * *'
+    - cron: '37 12 * * *'
   workflow_dispatch:
     inputs:
       profile:
