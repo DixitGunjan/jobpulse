@@ -895,10 +895,19 @@
           "Node.js"
         ],
         "relevance_score": 30,
-        "relevance_status": "unrated",
-        "feedback_updated_at": null,
+        "relevance_status": "not_relevant",
+        "feedback_updated_at": "2026-12-14T15:04:51Z",
         "applied": true,
-        "applied_at": "2026-12-14T15:04:36Z"
+        "applied_at": "2026-12-14T15:04:36Z",
+        "learned_feedback": {
+          "status": "not_relevant",
+          "downweighted": [
+            "acme"
+          ],
+          "added_negatives": [
+            "acme services"
+          ]
+        }
       },
       {
         "id": "job_b36a67bde4bad386",
