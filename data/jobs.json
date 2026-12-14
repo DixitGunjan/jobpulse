@@ -852,10 +852,25 @@
           "AWS"
         ],
         "relevance_score": 33,
-        "relevance_status": "unrated",
-        "feedback_updated_at": null,
+        "relevance_status": "not_relevant",
+        "feedback_updated_at": "2026-12-14T15:04:47Z",
         "applied": true,
-        "applied_at": "2026-12-14T15:04:38Z"
+        "applied_at": "2026-12-14T15:04:38Z",
+        "learned_feedback": {
+          "status": "not_relevant",
+          "downweighted": [
+            "just",
+            "case",
+            "find",
+            "yoursel",
+            "yourself",
+            "scrolling"
+          ],
+          "added_negatives": [
+            "just",
+            "case"
+          ]
+        }
       },
       {
         "id": "job_d1d1d1c858df43fa",
