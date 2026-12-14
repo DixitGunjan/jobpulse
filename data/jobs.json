@@ -36,7 +36,7 @@
           "Spring Boot",
           "Microservices"
         ],
-        "relevance_score": 132.0,
+        "relevance_score": 132,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -64,7 +64,7 @@
         "matched_keywords": [
           "Full Stack Software Engineer"
         ],
-        "relevance_score": 122.0,
+        "relevance_score": 122,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -94,7 +94,7 @@
           "Java",
           "Microservices"
         ],
-        "relevance_score": 121.0,
+        "relevance_score": 121,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -120,7 +120,7 @@
         "experience_level": "Unspecified",
         "snippet": "💻 We’re hiring Full-Stack Software Engineers! 💰 Pay: $50–$100/hour equivalent, paid per accepted task. Bring your production engineering experience to an AI training project focused on ...",
         "matched_keywords": [],
-        "relevance_score": 114.0,
+        "relevance_score": 114,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -148,7 +148,7 @@
         "matched_keywords": [
           "Java"
         ],
-        "relevance_score": 108.0,
+        "relevance_score": 108,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -178,7 +178,7 @@
           "Spring Boot",
           "AWS"
         ],
-        "relevance_score": 104.0,
+        "relevance_score": 104,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -206,7 +206,7 @@
         "matched_keywords": [
           "Senior Software Engineer"
         ],
-        "relevance_score": 82.0,
+        "relevance_score": 82,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -234,7 +234,7 @@
         "matched_keywords": [
           "Senior Software Engineer"
         ],
-        "relevance_score": 82.0,
+        "relevance_score": 82,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -262,7 +262,7 @@
         "matched_keywords": [
           "Senior Software Engineer"
         ],
-        "relevance_score": 76.0,
+        "relevance_score": 76,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -294,7 +294,7 @@
           "AWS",
           "FinTech"
         ],
-        "relevance_score": 70.0,
+        "relevance_score": 70,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -324,7 +324,7 @@
           "Microservices",
           "CI/CD"
         ],
-        "relevance_score": 70.0,
+        "relevance_score": 70,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -353,7 +353,7 @@
           "Java",
           "Spring Boot"
         ],
-        "relevance_score": 64.0,
+        "relevance_score": 64,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -379,7 +379,7 @@
         "experience_level": "Senior",
         "snippet": "",
         "matched_keywords": [],
-        "relevance_score": 62.0,
+        "relevance_score": 62,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -405,7 +405,7 @@
         "experience_level": "Unspecified",
         "snippet": "",
         "matched_keywords": [],
-        "relevance_score": 62.0,
+        "relevance_score": 62,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -433,7 +433,7 @@
         "matched_keywords": [
           "Java"
         ],
-        "relevance_score": 62.0,
+        "relevance_score": 62,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -459,7 +459,7 @@
         "experience_level": "Unspecified",
         "snippet": "About Supabase Supabase is the Postgres development platform, built by developers for developers. We provide a complete backend solution including Database, Auth, Storage, Edge Functions, Realtime, and Vector Search. All services are deeply integrated and designed for growth. About the Role We’re looking for a Software Engineer, AI Tooling Infrastructure to join our AI Tooling&hellip;",
         "matched_keywords": [],
-        "relevance_score": 60.0,
+        "relevance_score": 60,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -485,7 +485,7 @@
         "experience_level": "Unspecified",
         "snippet": "About Supabase Supabase is the Postgres development platform, built by developers for developers. We provide a complete backend solution including Database, Auth, Storage, Edge Functions, Realtime, and Vector Search. All services are deeply integrated and designed for growth. About the Role We’re looking for a Software Engineer to join our Turso core database team and&hellip;",
         "matched_keywords": [],
-        "relevance_score": 60.0,
+        "relevance_score": 60,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -513,7 +513,7 @@
         "matched_keywords": [
           "Senior Software Engineer"
         ],
-        "relevance_score": 56.0,
+        "relevance_score": 56,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -545,7 +545,7 @@
           "Microservices",
           "CI/CD"
         ],
-        "relevance_score": 49.0,
+        "relevance_score": 49,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -576,7 +576,7 @@
           "Microservices",
           "AWS"
         ],
-        "relevance_score": 44.0,
+        "relevance_score": 44,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -606,7 +606,7 @@
           "Spring Boot",
           "Microservices"
         ],
-        "relevance_score": 39.0,
+        "relevance_score": 39,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -632,7 +632,7 @@
         "experience_level": "Unspecified",
         "snippet": "",
         "matched_keywords": [],
-        "relevance_score": 36.0,
+        "relevance_score": 36,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -658,7 +658,7 @@
         "experience_level": "Unspecified",
         "snippet": "",
         "matched_keywords": [],
-        "relevance_score": 36.0,
+        "relevance_score": 36,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -686,7 +686,7 @@
         "matched_keywords": [
           "FinTech"
         ],
-        "relevance_score": 36.0,
+        "relevance_score": 36,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -714,7 +714,7 @@
         "matched_keywords": [
           "Generative AI"
         ],
-        "relevance_score": 36.0,
+        "relevance_score": 36,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -743,7 +743,7 @@
           "Java",
           "FinTech"
         ],
-        "relevance_score": 34.0,
+        "relevance_score": 34,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -769,7 +769,7 @@
         "experience_level": "Senior",
         "snippet": "Headquarters: Remote - US: Select locations Role Description Dropbox is looking for a Senior Atlassian Cloud Engineer to help shape the future of enterprise knowledge and collaboration. As part of our Corporate IT Productivity & Collaboration organization, you'll take a leading role in evolving Confluence Cloud into a well-structured, trusted and AI-ready enterprise knowledge platform. This is more than a traditional Atlassian administration rol…",
         "matched_keywords": [],
-        "relevance_score": 34.0,
+        "relevance_score": 34,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -795,7 +795,7 @@
         "experience_level": "Mid-Senior Level",
         "snippet": "Headquarters: Remote, Poland GitLab is the intelligent orchestration platform for DevSecOps. GitLab enables organizations to increase developer productivity, improve operational efficiency, reduce security and compliance risk, and accelerate digital transformation. More than 50 million registered users and more than 50% of the Fortune 100* trust GitLab to ship better, more secure software faster. The same principles built into our products are r…",
         "matched_keywords": [],
-        "relevance_score": 34.0,
+        "relevance_score": 34,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -821,7 +821,7 @@
         "experience_level": "Mid-Senior Level",
         "snippet": "Headquarters: Remote, Canada GitLab is the intelligent orchestration platform for DevSecOps. GitLab enables organizations to increase developer productivity, improve operational efficiency, reduce security and compliance risk, and accelerate digital transformation. More than 50 million registered users and more than 50% of the Fortune 100* trust GitLab to ship better, more secure software faster. The same principles built into our products are r…",
         "matched_keywords": [],
-        "relevance_score": 34.0,
+        "relevance_score": 34,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -851,7 +851,7 @@
           "Node.js",
           "AWS"
         ],
-        "relevance_score": 33.0,
+        "relevance_score": 33,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -879,7 +879,7 @@
         "matched_keywords": [
           "Node.js"
         ],
-        "relevance_score": 30.0,
+        "relevance_score": 30,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -907,11 +907,11 @@
         "matched_keywords": [
           "Generative AI"
         ],
-        "relevance_score": 30.0,
+        "relevance_score": 30,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
-        "applied": false,
-        "applied_at": null
+        "applied": true,
+        "applied_at": "2026-12-14T15:04:35Z"
       }
     ],
     "2026-12-13": [
