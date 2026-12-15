@@ -577,10 +577,50 @@
       if (showFeedback) {
         showToast("Reloaded latest profiles and jobs from GitHub.", "success", 2600);
       }
+      if (!showFeedback) {
+        maybeAutoSyncIfStale();
+      }
     } catch (err) {
       showToast(`Failed to load data: ${err.message}`, "error");
     } finally {
       if (reloadIcon) reloadIcon.classList.remove("animate-spin");
+    }
+  }
+
+  function maybeAutoSyncIfStale() {
+    if (state.isSyncingAction || !hasGitHubWriteAuth()) return;
+    if (!state.profilesDoc.profiles || state.profilesDoc.profiles.length === 0) return;
+
+    const todayLocal = new Date().toISOString().slice(0, 10);
+    try {
+      if (sessionStorage.getItem("jobpulse_autosync_day") === todayLocal) return;
+    } catch {
+      // ignore sessionStorage issues
+    }
+
+    const lastIso = state.jobsDoc.last_synced_at;
+    let isStale = false;
+    if (!lastIso) {
+      isStale = true;
+    } else {
+      const lastMs = new Date(lastIso).getTime();
+      if (!Number.isNaN(lastMs)) {
+        const ageHours = (Date.now() - lastMs) / 3600000;
+        const lastDay = lastIso.slice(0, 10);
+        if (ageHours >= 18 && lastDay !== todayLocal) {
+          isStale = true;
+        }
+      }
+    }
+
+    if (isStale) {
+      try {
+        sessionStorage.setItem("jobpulse_autosync_day", todayLocal);
+      } catch {
+        // ignore
+      }
+      showToast("Today's scheduled sync hasn't run yet — triggering automatic Sync Now…", "info", 4500);
+      triggerSyncNow();
     }
   }
 
@@ -1238,10 +1278,10 @@ ${truncated}`;
     try {
       const commitLabel =
         nextStatus === "relevant"
-          ? `feedback: mark job relevant (${job.title.slice(0, 40)}) [skip ci]`
+          ? `feedback: mark job relevant (${job.title.slice(0, 40)})`
           : nextStatus === "not_relevant"
-          ? `feedback: mark job not relevant (${job.title.slice(0, 40)}) [skip ci]`
-          : `feedback: reset job status (${job.title.slice(0, 40)}) [skip ci]`;
+          ? `feedback: mark job not relevant (${job.title.slice(0, 40)})`
+          : `feedback: reset job status (${job.title.slice(0, 40)})`;
 
       // 1. Commit updated jobs.json
       const updatedJobsDoc = await enqueueGitHubJsonMutation(
@@ -1265,7 +1305,7 @@ ${truncated}`;
       if (profileObj) {
         const updatedProfilesDoc = await enqueueGitHubJsonMutation(
           PROFILES_PATH,
-          `learning: update ${profileObj.name} relevance weights [skip ci]`,
+          `learning: update ${profileObj.name} relevance weights`,
           state.profilesDoc,
           (remoteProfilesDoc) => {
             const remoteProfile = (remoteProfilesDoc.profiles || []).find((p) => p.id === profileObj.id);
@@ -1349,8 +1389,8 @@ ${truncated}`;
 
     try {
       const commitLabel = nextApplied
-        ? `applied: mark applied (${job.title.slice(0, 40)}) [skip ci]`
-        : `applied: unmark applied (${job.title.slice(0, 40)}) [skip ci]`;
+        ? `applied: mark applied (${job.title.slice(0, 40)})`
+        : `applied: unmark applied (${job.title.slice(0, 40)})`;
 
       const updatedJobsDoc = await enqueueGitHubJsonMutation(
         JOBS_PATH,
@@ -1422,7 +1462,7 @@ ${truncated}`;
     try {
       const updatedDoc = await enqueueGitHubJsonMutation(
         PROFILES_PATH,
-        `profile: update criteria for ${draftToSave.name} [skip ci]`,
+        `profile: update criteria for ${draftToSave.name}`,
         state.profilesDoc,
         (remoteDoc) => {
           remoteDoc.profiles = Array.isArray(remoteDoc.profiles) ? remoteDoc.profiles : [];
@@ -1473,7 +1513,7 @@ ${truncated}`;
     try {
       const updatedDoc = await enqueueGitHubJsonMutation(
         PROFILES_PATH,
-        `profile: set owner for ${profile.name} [skip ci]`,
+        `profile: set owner for ${profile.name}`,
         state.profilesDoc,
         (remoteDoc) => {
           const target = (remoteDoc.profiles || []).find((p) => p.id === profile.id);
@@ -1530,7 +1570,7 @@ ${truncated}`;
     try {
       const updatedDoc = await enqueueGitHubJsonMutation(
         PROFILES_PATH,
-        `profile: delete ${profile.name} [skip ci]`,
+        `profile: delete ${profile.name}`,
         state.profilesDoc,
         (remoteDoc) => {
           remoteDoc.profiles = (remoteDoc.profiles || []).filter((p) => p.id !== profile.id);
@@ -1620,7 +1660,7 @@ ${truncated}`;
 
       const updatedDoc = await enqueueGitHubJsonMutation(
         PROFILES_PATH,
-        `profile: ${state.reparseTargetProfileId ? "update" : "create"} ${name} [skip ci]`,
+        `profile: ${state.reparseTargetProfileId ? "update" : "create"} ${name}`,
         state.profilesDoc,
         (remoteDoc) => {
           remoteDoc.profiles = Array.isArray(remoteDoc.profiles) ? remoteDoc.profiles : [];

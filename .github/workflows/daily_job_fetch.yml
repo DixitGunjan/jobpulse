@@ -77,7 +77,7 @@ jobs:
           cp data/jobs.json /tmp/scraped_jobs.json
           cp data/seen_jobs.json /tmp/scraped_seen_jobs.json
 
-          git commit -m "chore(jobs): update daily fetched jobs [skip ci]"
+          git commit -m "chore(jobs): update daily fetched jobs"
 
           for attempt in 1 2 3; do
             if git push; then
@@ -163,7 +163,7 @@ jobs:
           pathlib.Path("data/seen_jobs.json").write_text(json.dumps(merge_seen(r_seen, l_seen), indent=2, ensure_ascii=False) + "\n")
           PY
             git add data/jobs.json data/seen_jobs.json
-            git commit -m "chore(jobs): update daily fetched jobs (merged) [skip ci]"
+            git commit -m "chore(jobs): update daily fetched jobs (merged)"
           done
 
           echo "Failed to push after retries."

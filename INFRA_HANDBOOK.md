@@ -5,7 +5,7 @@
 - **Repository:** `https://github.com/DixitGunjan/jobpulse` (Branch: `main`)
 - **Production URL (GitHub Pages):** `https://dixitgunjan.github.io/jobpulse/`
 - **Runtime Cost:** \$0 / month (GitHub Pages + GitHub Actions Free Tier + Gemini Free Tier + Public Job APIs)
-- **Last Updated:** `2026-12-14`
+- **Last Updated:** `2026-12-15`
 
 ---
 
@@ -280,4 +280,5 @@ Permanent deduplication & incremental sync watermark index (never pruned even if
 | 2026-12-13 | `83211af` | Added **indexed pagination** (`20`/`30`/`50`/`All` per page), **`Applied` tick box** persisted to GitHub (`Hide Applied` + Status filter + counter), resilient direct **LinkedIn Guest API** with `429` exponential backoff + country-first ordering + `90s` budget, fixed DDG backends (`brave,startpage,yahoo,duckduckgo`), added **Himalayas** & **Jobicy** APIs, and added **lossless JSON merge** to `daily_job_fetch.yml`. |
 | 2026-12-13 | `3102ce5` | Reordered homepage to show collapsible **3-Step Quick-Start Guide** first, followed by **Select Profile** (`All Profiles`, profile tabs, and clickable Profile Overview Cards). |
 | 2026-12-13 | `1ca9412` | Created living `INFRA_HANDBOOK.md` documenting full architecture, schemas, scraper pipeline, security/threat model, runbook, and changelog. |
-| 2026-12-14 | *(this commit)* | Switched GitHub Actions schedule from `:00` (`0 4 * * *`, dropped under top-of-the-hour load) to dual off-minute slots (`17 4 * * *` = 08:17 AM UAE and `37 12 * * *` = 04:37 PM UAE) and made incremental lookback gap-proof (`max(24h, elapsed_since_last_sync + 2h)` capped at 168h). |
+| 2026-12-14 | `645489f` | Switched GitHub Actions schedule from `:00` (`0 4 * * *`, dropped under top-of-the-hour load) to dual off-minute slots (`17 4 * * *` = 08:17 AM UAE and `37 12 * * *` = 04:37 PM UAE) and made incremental lookback gap-proof (`max(24h, elapsed_since_last_sync + 2h)` capped at 168h). |
+| 2026-12-15 | *(this commit)* | Diagnosed stale GitHub cron scheduler registration (`updated_at` frozen at repo creation `2026-12-13`): force-resynced workflow via disable/enable, removed unnecessary `[skip ci]` commit tags on `main` (no `on: push` workflow exists), and added **Smart Auto-Sync on Stale Visit** in `app.js` (auto-triggers Sync Now once/day if `last_synced_at` is >18h old from a prior day). |
