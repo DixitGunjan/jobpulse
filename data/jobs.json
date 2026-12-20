@@ -1,10 +1,10 @@
 {
   "schema_version": 1,
-  "last_synced_at": "2026-12-20T10:11:45Z",
+  "last_synced_at": "2026-12-20T17:29:24Z",
   "sync_stats": {
-    "last_run_new_jobs": 8,
-    "last_run_skipped_duplicates": 67,
-    "last_run_filtered_out": 250,
+    "last_run_new_jobs": 3,
+    "last_run_skipped_duplicates": 38,
+    "last_run_filtered_out": 271,
     "profile_sync_modes": {
       "Konika": "daily_24h"
     }
@@ -41,6 +41,36 @@
         "applied_at": null
       },
       {
+        "id": "job_c490721a29a4e469",
+        "profile_id": "prof_mxm48wio_6zcj85",
+        "date_fetched": "2026-12-20",
+        "fetched_at": "2026-12-20T17:29:24Z",
+        "date_posted": "",
+        "title": "Full Stack Engineer - Golang, Node.js & React.js - Fintech ...",
+        "company": "LinkedIn Recruiter / Founder Post",
+        "location": "Abu Dhabi",
+        "source": "LinkedIn Posts",
+        "source_detail": "LinkedIn Posts",
+        "url": "https://www.linkedin.com/posts/hyrloop_hiring-fullstackdeveloper-golangdeveloper-activity-7538502468742053888-UrO4",
+        "normalized_url": "https://www.linkedin.com/posts/hyrloop_hiring-fullstackdeveloper-golangdeveloper-activity-7538502468742053888-UrO4",
+        "composite_hash": "e2c5f7c12926ccb80e560202a1dd876a1c33161581c03deb6e8d957c215dd6ac",
+        "salary": "",
+        "job_type": "Direct Hiring Post",
+        "is_remote": false,
+        "experience_level": "Unspecified",
+        "snippet": "🚀 We’re Hiring | Full Stack Engineer – Golang, Node.js & React.js 📍 Location: Abu Dhabi, UAE (Onsite) 💼 Employment Type: Full-Time 👨💻 Experience: 4+ Years 🏢 Domain ...",
+        "matched_keywords": [
+          "React.js",
+          "Node.js",
+          "FinTech"
+        ],
+        "relevance_score": 114.0,
+        "relevance_status": "unrated",
+        "feedback_updated_at": null,
+        "applied": false,
+        "applied_at": null
+      },
+      {
         "id": "job_f0a91aac8b344f12",
         "profile_id": "prof_mxm48wio_6zcj85",
         "date_fetched": "2026-12-20",
@@ -63,6 +93,36 @@
           "Java"
         ],
         "relevance_score": 108.0,
+        "relevance_status": "unrated",
+        "feedback_updated_at": null,
+        "applied": false,
+        "applied_at": null
+      },
+      {
+        "id": "job_b3512895726b4e5c",
+        "profile_id": "prof_mxm48wio_6zcj85",
+        "date_fetched": "2026-12-20",
+        "fetched_at": "2026-12-20T17:29:24Z",
+        "date_posted": "",
+        "title": "Senior Full Stack Engineer - WESTAY, Dubai - LinkedIn",
+        "company": "LinkedIn Recruiter / Founder Post",
+        "location": "Abu Dhabi, United Arab Emirates, Dubai",
+        "source": "LinkedIn Posts",
+        "source_detail": "LinkedIn Posts",
+        "url": "https://www.linkedin.com/posts/fastorial_typescript-nestjs-nodejs-activity-7538101809878310912-KNYI",
+        "normalized_url": "https://www.linkedin.com/posts/fastorial_typescript-nestjs-nodejs-activity-7538101809878310912-KNYI",
+        "composite_hash": "f1e22f1711c5098be42b38b87afc7d23d0d58dd126fae9735c53a28a29ee7c14",
+        "salary": "",
+        "job_type": "Direct Hiring Post",
+        "is_remote": false,
+        "experience_level": "Senior",
+        "snippet": "Senior Full Stack Software Engineer Company: WESTAY Location: Dubai, Hybrid Experience: 6+ years Tags: #typescript #nestjs #nodejs #react #postgresql #redis #azure #kafka Link: https://lnkd.in ...",
+        "matched_keywords": [
+          "Senior Full Stack Engineer",
+          "TypeScript",
+          "Node.js"
+        ],
+        "relevance_score": 96.0,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
@@ -146,6 +206,34 @@
         "snippet": "Penasaran sama pengalaman teman-teman software engineer (web, full-stack, AI) yang masih aktif di Upwork tahun 2026 ini. Belakangan saya lihat diskusi yang cukup kebelah: ada yang masih dapat klien jangka panjang yang oke di niche spesifik (terutama integrasi AI dan custom app), tapi banyak juga yang ngeluh persaingan makin padat dan biaya Connects makin kerasa untuk developer yang baru mulai ...",
         "matched_keywords": [],
         "relevance_score": 62.0,
+        "relevance_status": "unrated",
+        "feedback_updated_at": null,
+        "applied": false,
+        "applied_at": null
+      },
+      {
+        "id": "job_9dae6e7321d8b225",
+        "profile_id": "prof_mxm48wio_6zcj85",
+        "date_fetched": "2026-12-20",
+        "fetched_at": "2026-12-20T17:29:24Z",
+        "date_posted": "",
+        "title": "Remote Senior Backend Engineer at Launch Potato - LinkedIn",
+        "company": "LinkedIn Recruiter / Founder Post",
+        "location": "Remote",
+        "source": "LinkedIn Posts",
+        "source_detail": "LinkedIn Posts",
+        "url": "https://www.linkedin.com/posts/remotewoo_senior-engineer-backend-launch-potato-activity-7538143227338682368-JGab",
+        "normalized_url": "https://www.linkedin.com/posts/remotewoo_senior-engineer-backend-launch-potato-activity-7538143227338682368-JGab",
+        "composite_hash": "e82fd48ae4ceb890768dd9e25674072fc17acb435aae6d3ed9ae2d8650bfb3ca",
+        "salary": "",
+        "job_type": "Direct Hiring Post",
+        "is_remote": true,
+        "experience_level": "Senior",
+        "snippet": "🚀 Remote Senior Engineer, Backend Launch Potato is hiring! 🏢 Company: Launch Potato 💼 Role: Senior Engineer, Backend 🌍 Location: Remote, Buenos Aires ...",
+        "matched_keywords": [
+          "Senior Backend Engineer"
+        ],
+        "relevance_score": 56.0,
         "relevance_status": "unrated",
         "feedback_updated_at": null,
         "applied": false,
